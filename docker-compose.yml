@@ -1,0 +1,42 @@
+# Production-like stack: app + PostgreSQL. Secrets come from .env (not committed).
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tutor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: tutor
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tutor']
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://tutor:${POSTGRES_PASSWORD}@db:5432/tutor
+      SERVE_CLIENT: 'true'
+    ports:
+      - '8080:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Optional local model server. Start with: docker compose --profile local-ai up
+  ollama:
+    image: ollama/ollama
+    profiles: ['local-ai']
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - '11434:11434'
+
+volumes:
+  pgdata:
+  ollama:

@@ -1,0 +1,21 @@
+{
+  "name": "ai-tutor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace server & npm run dev --workspace client",
+    "build": "npm run build --workspace client && npm run build --workspace server",
+    "start": "npm run start --workspace server",
+    "test": "npm test --workspace server && npm test --workspace client",
+    "typecheck": "npm run typecheck --workspace server && npm run typecheck --workspace client",
+    "migrate": "npm run migrate --workspace server"
+  },
+  "overrides": {
+    "katex": "^0.19.0"
+  }
+}

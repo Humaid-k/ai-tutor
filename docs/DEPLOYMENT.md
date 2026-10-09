@@ -21,10 +21,14 @@ Migrations run automatically at start-up (`dist/index.js`). You can also run the
 
 ## Option 0 — Render Blueprint (fastest)
 
+`render.yaml` uses Render's **free** plans so you can test at no cost. For real learners, change the web
+plan to `starter` and the database plan to a paid one (e.g. `basic-256mb`): free web services sleep when
+idle, and free databases are deleted after a trial period.
+
 1. In Render: **New → Blueprint**, connect GitHub and select this repository. Render reads `render.yaml`.
-2. Enter the prompted values: `ANTHROPIC_API_KEY` (from console.anthropic.com) and `ADMIN_EMAILS` (your email).
-3. Review the plans (web `starter`, database `basic-256mb`; switch to `free` to experiment) and click **Apply**.
-4. When the deploy is live, open the `onrender.com` URL, sign up with your admin email, and run
+2. Enter `ADMIN_EMAILS` (your email) and click **Apply**. The app starts in demo mode.
+3. Open the `onrender.com` URL and sign up with your admin email.
+4. To enable Claude: service → **Environment** → add `ANTHROPIC_API_KEY` → save (it redeploys), then
    **Admin → Test connection** on Anthropic Claude.
 
 `JWT_SECRET` is generated and `DATABASE_URL` is wired automatically; `APP_ORIGIN` defaults to the Render URL

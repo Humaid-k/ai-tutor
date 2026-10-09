@@ -7,8 +7,9 @@ services:
     name: ai-tutor
     runtime: docker
     dockerfilePath: ./Dockerfile
-    # starter = always on. Use `free` to try it out (sleeps when idle, slow first load).
-    plan: starter
+    # free = for testing (sleeps after ~15 min idle; first load afterwards is slow).
+    # For real learners change to `starter` (always on).
+    plan: free
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -27,17 +28,18 @@ services:
       - key: ANTHROPIC_EFFORT
         value: medium
       # Prompted during setup:
-      - key: ANTHROPIC_API_KEY
-        sync: false
       - key: ADMIN_EMAILS
         sync: false
+      # ANTHROPIC_API_KEY is added later in the service's Environment tab.
+      # Until then the app runs the offline demo tutor (three sample lessons).
       # APP_ORIGIN defaults to Render's RENDER_EXTERNAL_URL; set it if you add a custom domain.
 
 databases:
   - name: ai-tutor-db
     databaseName: tutor
     user: tutor
-    # Paid plan keeps data permanently. Render's free Postgres expires after a trial period.
-    plan: basic-256mb
+    # free = testing only: Render deletes free databases after a trial period.
+    # For real learners change to a paid plan such as `basic-256mb` (keeps data).
+    plan: free
     # Only the app (inside Render's private network) needs access.
     ipAllowList: []

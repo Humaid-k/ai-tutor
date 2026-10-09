@@ -19,6 +19,17 @@ by PostgreSQL. Any host that runs a Docker container or Node 22 works.
 Migrations run automatically at start-up (`dist/index.js`). You can also run them explicitly:
 `node dist/migrate.js` (or `npm run migrate` in development).
 
+## Option 0 — Render Blueprint (fastest)
+
+1. In Render: **New → Blueprint**, connect GitHub and select this repository. Render reads `render.yaml`.
+2. Enter the prompted values: `ANTHROPIC_API_KEY` (from console.anthropic.com) and `ADMIN_EMAILS` (your email).
+3. Review the plans (web `starter`, database `basic-256mb`; switch to `free` to experiment) and click **Apply**.
+4. When the deploy is live, open the `onrender.com` URL, sign up with your admin email, and run
+   **Admin → Test connection** on Anthropic Claude.
+
+`JWT_SECRET` is generated and `DATABASE_URL` is wired automatically; `APP_ORIGIN` defaults to the Render URL
+(set it explicitly if you add a custom domain). Every push to `main` redeploys.
+
 ## Option A — Docker Compose on a VPS (app + PostgreSQL)
 
 ```bash

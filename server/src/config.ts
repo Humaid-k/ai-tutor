@@ -52,7 +52,9 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const cfg = schema.parse(env);
+  // On Render, the public URL is provided automatically.
+  const withDefaults = { ...env, APP_ORIGIN: env.APP_ORIGIN || env.RENDER_EXTERNAL_URL || undefined };
+  const cfg = schema.parse(withDefaults);
   if (cfg.NODE_ENV === 'production' && cfg.JWT_SECRET === 'dev-only-insecure-secret-change-me') {
     throw new Error('JWT_SECRET must be set to a long random value in production.');
   }

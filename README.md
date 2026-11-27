@@ -96,3 +96,8 @@ docs/                      architecture, deployment, security & privacy, testing
 - Adapters were tested against local mock servers of each vendor API, **not** against the live services (no keys were available while building). Use Admin → *Test connection* first.
 - Mastery bands are rough estimates to guide practice, not scientific measurements.
 - For medical, legal or financial topics the tutor teaches concepts only and recommends qualified professionals.
+
+## AI Studio (separate app)
+
+`studio/` contains a standalone, Higgsfield-style AI video and image studio (fal.ai models, camera-motion presets,
+gallery and credits). See [studio/README.md](studio/README.md).

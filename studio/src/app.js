@@ -4,14 +4,17 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSession, destroySession, hashPassword, loadUser, requireAdmin, requireUser, verifyPassword } from './auth.js';
-import { addCredits, chargeCredits, tx } from './db.js';
-import { composePrompt, estimateCost, findModel, publicCatalog } from './models.js';
+import { addCredits, chargeCredits, getSetting, setSetting, tx } from './db.js';
+import { IDEAS } from './ideas.js';
+import { PromptAiError } from './llm.js';
+import { composePrompt, estimateCost, findModel, PROMPT_AI_COST, publicCatalog } from './models.js';
 import { failGeneration } from './worker.js';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const DATA_URI = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
-const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+const PROMPT_AI_SETTINGS = ['auto', 'claude', 'fal', 'off'];
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -24,10 +27,11 @@ class HttpError extends Error {
  * @param {object} o
  * @param {import('node:sqlite').DatabaseSync} o.db
  * @param {ReturnType<import('./providers/fal.js').createFalProvider> | null} o.fal
+ * @param {ReturnType<import('./llm.js').createPromptAi>} [o.promptAi]
  * @param {string} o.dataDir
  * @param {object} [o.config]
  */
-export function createApp({ db, fal, dataDir, config = {} }) {
+export function createApp({ db, fal, promptAi = null, dataDir, config = {} }) {
   const cfg = {
     startingCredits: 2000,
     newUserCredits: 100,
@@ -58,6 +62,15 @@ export function createApp({ db, fal, dataDir, config = {} }) {
     next();
   });
 
+  const promptAiSetting = () => getSetting(db, 'prompt_ai', cfg.promptAiDefault ?? 'auto');
+  const promptAiInfo = () => ({
+    setting: promptAiSetting(),
+    active: promptAi ? promptAi.resolve(promptAiSetting()) : 'local',
+    available: promptAi?.available ?? { claude: false, fal: false },
+    claudeModel: promptAi?.claudeModel ?? null,
+    cost: PROMPT_AI_COST,
+  });
+
   const userCount = () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
   const signupOpen = () => userCount() === 0 || cfg.allowSignup;
   const freshUser = (id) => {
@@ -74,7 +87,7 @@ export function createApp({ db, fal, dataDir, config = {} }) {
   };
 
   app.get('/api/me', (req, res) => {
-    res.json({ user: req.user, signupOpen: signupOpen(), demo: !fal });
+    res.json({ user: req.user, signupOpen: signupOpen(), demo: !fal, promptAi: promptAiInfo() });
   });
 
   app.post('/api/auth/register', (req, res) => {
@@ -142,6 +155,8 @@ export function createApp({ db, fal, dataDir, config = {} }) {
       favorite: !!g.favorite,
       createdAt: g.created_at,
       sourceUrl: g.source_file ? `/api/generations/${g.id}/source` : null,
+      endUrl: g.end_file ? `/api/generations/${g.id}/end` : null,
+      tool: model?.tool ?? null,
       outputs: outputs.map((o, i) => ({ type: o.type, demo: !!o.demo, url: `/api/generations/${g.id}/media/${i}` })),
     };
   };
@@ -152,11 +167,14 @@ export function createApp({ db, fal, dataDir, config = {} }) {
     return g;
   };
 
-  /** Resolve the input image to a stored file path (relative to dataDir). */
-  function resolveSourceImage(body, userId) {
-    if (body.image) {
-      const m = DATA_URI.exec(String(body.image));
-      if (!m) throw new HttpError(400, 'Upload a PNG, JPEG or WebP image.');
+  /**
+   * Resolve an input image (a fresh upload as a data URI, or a gallery item) to a
+   * stored file path relative to dataDir.
+   */
+  function resolveImage(dataUri, ref, userId, what = 'image') {
+    if (dataUri) {
+      const m = DATA_URI.exec(String(dataUri));
+      if (!m) throw new HttpError(400, `Upload a PNG, JPEG or WebP ${what}.`);
       const buf = Buffer.from(m[2], 'base64');
       if (buf.length > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Image is too large (max 12 MB).');
       const ext = m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg';
@@ -164,14 +182,20 @@ export function createApp({ db, fal, dataDir, config = {} }) {
       writeFileSync(join(uploadDir, file), buf);
       return `uploads/${file}`;
     }
-    if (body.source) {
-      const src = db.prepare('SELECT outputs, status FROM generations WHERE id = ? AND user_id = ?').get(Number(body.source.generationId), userId);
-      const out = src && src.status === 'completed' ? JSON.parse(src.outputs)[Number(body.source.index) || 0] : null;
-      if (!out || out.type !== 'image') throw new HttpError(400, 'That gallery item is not an image.');
-      if (out.file.endsWith('.svg') && fal) throw new HttpError(400, 'Demo placeholders cannot be used as input. Generate a real image first.');
+    if (ref) {
+      const out = galleryOutput(ref.generationId, ref.index, userId);
+      if (out.type !== 'image') throw new HttpError(400, 'That gallery item is not an image.');
       return `media/${out.file}`;
     }
     return null;
+  }
+
+  function galleryOutput(generationId, index, userId) {
+    const src = db.prepare('SELECT outputs, status FROM generations WHERE id = ? AND user_id = ?').get(Number(generationId), userId);
+    const out = src && src.status === 'completed' ? JSON.parse(src.outputs)[Number(index) || 0] : null;
+    if (!out) throw new HttpError(400, 'That gallery item is not available.');
+    if (out.file.endsWith('.svg') && fal) throw new HttpError(400, 'Demo placeholders cannot be used as input. Generate a real one first.');
+    return out;
   }
 
   function toDataUri(relPath) {
@@ -179,19 +203,67 @@ export function createApp({ db, fal, dataDir, config = {} }) {
     return `data:${MIME[ext] ?? 'image/png'};base64,${readFileSync(join(dataDir, relPath)).toString('base64')}`;
   }
 
+  /** Charge credits, store the job and (with fal) submit it. Shared by every way of starting a generation. */
+  async function startGeneration({ user, model, mode, prompt, fullPrompt, params, sourceFile = null, endFile = null, inputOverrides = {} }) {
+    const cost = estimateCost(model, params);
+    const provider = fal ? 'fal' : 'demo';
+    const genId = tx(db, () => {
+      const r = db
+        .prepare(
+          `INSERT INTO generations (user_id, kind, mode, model_key, endpoint, provider, prompt, full_prompt, params, source_file, end_file, status, cost)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+        )
+        .run(user.id, model.kind, mode, model.key, model.endpoints[mode], provider, prompt, fullPrompt, JSON.stringify(params), sourceFile, endFile, cost);
+      const id = Number(r.lastInsertRowid);
+      if (cost > 0 && !chargeCredits(db, user.id, cost, `${model.label} · #${id}`, id)) {
+        throw new HttpError(402, `Not enough credits: this costs ${cost}, you have ${freshUser(user.id).credits}.`);
+      }
+      return id;
+    });
+
+    let gen = db.prepare('SELECT * FROM generations WHERE id = ?').get(genId);
+    if (provider === 'fal') {
+      try {
+        const input = model.input({
+          ...params,
+          prompt: fullPrompt,
+          image: sourceFile && !sourceFile.match(/\.(mp4|webm|mov)$/) ? toDataUri(sourceFile) : undefined,
+          endImage: endFile ? toDataUri(endFile) : undefined,
+          ...inputOverrides,
+        });
+        const job = await fal.submit(gen.endpoint, input);
+        db.prepare(`UPDATE generations SET request_id=?, status_url=?, response_url=?, updated_at=datetime('now') WHERE id=?`).run(
+          job.requestId,
+          job.statusUrl,
+          job.responseUrl,
+          genId,
+        );
+      } catch (e) {
+        failGeneration(db, gen, e.message);
+        throw new HttpError(502, `fal.ai rejected the request: ${e.message}`);
+      }
+      gen = db.prepare('SELECT * FROM generations WHERE id = ?').get(genId);
+    }
+    return gen;
+  }
+
   app.post('/api/generations', requireUser, async (req, res) => {
     const b = req.body ?? {};
     const model = findModel(b.modelKey);
-    if (!model) throw new HttpError(400, 'Choose a model.');
+    if (!model || model.tool) throw new HttpError(400, 'Choose a model.');
     const prompt = String(b.prompt ?? '').trim();
     if (!prompt) throw new HttpError(400, 'Write a prompt.');
     if (prompt.length > 2000) throw new HttpError(400, 'Prompt is too long (max 2000 characters).');
 
-    const wantsImage = !!(b.image || b.source);
-    const mode = wantsImage ? 'image' : 'text';
+    const hasStart = !!(b.image || b.source);
+    const hasEnd = !!(b.endImage || b.endSource);
+    const mode = ['text', 'image', 'frames'].includes(b.mode) ? b.mode : hasEnd ? 'frames' : hasStart ? 'image' : 'text';
     if (!model.endpoints[mode]) {
-      throw new HttpError(400, wantsImage ? `${model.label} does not take an input image.` : `${model.label} needs an input image.`);
+      const what = { text: 'text only', image: 'an input image', frames: 'first + last frames' }[mode];
+      throw new HttpError(400, `${model.label} does not support ${what}.`);
     }
+    if (mode !== 'text' && !hasStart) throw new HttpError(400, mode === 'frames' ? 'Add the first frame.' : 'Add an input image.');
+    if (mode === 'frames' && !hasEnd) throw new HttpError(400, 'Add the last frame.');
 
     const params = {
       aspect: model.aspects.includes(b.aspect) ? b.aspect : model.aspects[0],
@@ -206,42 +278,41 @@ export function createApp({ db, fal, dataDir, config = {} }) {
       params.numImages = Math.min(Math.max(parseInt(b.numImages, 10) || 1, 1), model.maxImages ?? 1);
     }
 
-    const cost = estimateCost(model, params);
-    const fullPrompt = composePrompt({ prompt, motion: params.motion, style: params.style });
-    const provider = fal ? 'fal' : 'demo';
-    const sourceFile = resolveSourceImage(b, req.user.id);
-
-    const genId = tx(db, () => {
-      const r = db
-        .prepare(
-          `INSERT INTO generations (user_id, kind, mode, model_key, endpoint, provider, prompt, full_prompt, params, source_file, status, cost)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
-        )
-        .run(req.user.id, model.kind, mode, model.key, model.endpoints[mode], provider, prompt, fullPrompt, JSON.stringify(params), sourceFile, cost);
-      const id = Number(r.lastInsertRowid);
-      if (cost > 0 && !chargeCredits(db, req.user.id, cost, `${model.label} · #${id}`, id)) {
-        throw new HttpError(402, `Not enough credits: this costs ${cost}, you have ${req.user.credits}.`);
-      }
-      return id;
+    const sourceFile = mode === 'text' ? null : resolveImage(b.image, b.source, req.user.id);
+    const endFile = mode === 'frames' ? resolveImage(b.endImage, b.endSource, req.user.id, 'last frame') : null;
+    const gen = await startGeneration({
+      user: req.user,
+      model,
+      mode,
+      prompt,
+      fullPrompt: composePrompt({ prompt, motion: params.motion, style: params.style }),
+      params,
+      sourceFile,
+      endFile,
     });
+    res.status(201).json({ generation: serialize(gen), credits: freshUser(req.user.id).credits });
+  });
 
-    let gen = db.prepare('SELECT * FROM generations WHERE id = ?').get(genId);
-    if (provider === 'fal') {
-      try {
-        const input = model.input({ ...params, prompt: fullPrompt, image: sourceFile ? toDataUri(sourceFile) : undefined });
-        const job = await fal.submit(gen.endpoint, input);
-        db.prepare(`UPDATE generations SET request_id=?, status_url=?, response_url=?, updated_at=datetime('now') WHERE id=?`).run(
-          job.requestId,
-          job.statusUrl,
-          job.responseUrl,
-          genId,
-        );
-      } catch (e) {
-        failGeneration(db, gen, e.message);
-        throw new HttpError(502, `fal.ai rejected the request: ${e.message}`);
-      }
-      gen = db.prepare('SELECT * FROM generations WHERE id = ?').get(genId);
-    }
+  app.post('/api/generations/:id/upscale', requireUser, async (req, res) => {
+    const src = ownGeneration(req);
+    const index = Number(req.body?.index) || 0;
+    const out = galleryOutput(src.id, index, req.user.id);
+    if (src.mode === 'upscale') throw new HttpError(400, 'This one is already upscaled.');
+    const isVideo = out.type === 'video' || src.kind === 'video';
+    const model = findModel(isVideo ? 'upscale-video' : 'upscale-image');
+    const srcParams = JSON.parse(src.params);
+    const params = { aspect: srcParams.aspect, duration: srcParams.duration, numImages: 1, upscaleOf: { id: src.id, index } };
+    const gen = await startGeneration({
+      user: req.user,
+      model,
+      mode: 'upscale',
+      prompt: src.prompt,
+      fullPrompt: src.full_prompt,
+      params,
+      sourceFile: `media/${out.file}`,
+      // fal accepts its own (still valid) result URL; otherwise send the file inline.
+      inputOverrides: isVideo ? { video: out.remoteUrl ?? toDataUri(`media/${out.file}`) } : { prompt: src.prompt },
+    });
     res.status(201).json({ generation: serialize(gen), credits: freshUser(req.user.id).credits });
   });
 
@@ -278,7 +349,7 @@ export function createApp({ db, fal, dataDir, config = {} }) {
     const g = ownGeneration(req);
     if (g.status === 'queued' || g.status === 'running') throw new HttpError(409, 'Wait for it to finish before deleting.');
     for (const o of JSON.parse(g.outputs)) rmSync(join(mediaDir, o.file), { force: true });
-    if (g.source_file?.startsWith('uploads/')) rmSync(join(dataDir, g.source_file), { force: true });
+    for (const f of [g.source_file, g.end_file]) if (f?.startsWith('uploads/')) rmSync(join(dataDir, f), { force: true });
     db.prepare('DELETE FROM generations WHERE id = ?').run(g.id);
     res.json({ ok: true });
   });
@@ -298,6 +369,46 @@ export function createApp({ db, fal, dataDir, config = {} }) {
   });
 
   app.get('/api/generations/:id/source', requireUser, (req, res) => sendStored(res, ownGeneration(req).source_file));
+  app.get('/api/generations/:id/end', requireUser, (req, res) => sendStored(res, ownGeneration(req).end_file));
+
+  // ---------- prompt AI ----------
+  app.get('/api/prompt/ideas', requireUser, (req, res) => res.json({ ideas: IDEAS[req.query.kind === 'image' ? 'image' : 'video'] }));
+
+  /** Runs a prompt-AI call, charging PROMPT_AI_COST credits for paid providers (refunded on error). */
+  async function withPromptAi(req, fn) {
+    if (!promptAi) throw new HttpError(503, 'Prompt AI is not set up.');
+    const setting = promptAiSetting();
+    const paid = promptAi.resolve(setting) !== 'local';
+    if (paid && !tx(db, () => chargeCredits(db, req.user.id, PROMPT_AI_COST, 'Prompt AI'))) throw new HttpError(402, 'Not enough credits for Prompt AI.');
+    try {
+      return await fn(setting);
+    } catch (e) {
+      if (paid) tx(db, () => addCredits(db, req.user.id, PROMPT_AI_COST, 'Refund: Prompt AI failed'));
+      if (e instanceof PromptAiError) throw new HttpError(e.status, e.message);
+      throw e;
+    }
+  }
+
+  app.post('/api/prompt/enhance', requireUser, async (req, res) => {
+    const b = req.body ?? {};
+    const prompt = String(b.prompt ?? '').trim();
+    if (!prompt) throw new HttpError(400, 'Write an idea first, even a few words.');
+    if (prompt.length > 2000) throw new HttpError(400, 'Prompt is too long.');
+    const kind = b.kind === 'image' ? 'image' : 'video';
+    const r = await withPromptAi(req, (setting) =>
+      promptAi.enhance({ prompt, kind, mode: String(b.mode ?? 'text'), motion: b.motion, style: b.style }, setting),
+    );
+    res.json({ ...r, credits: freshUser(req.user.id).credits });
+  });
+
+  app.post('/api/prompt/describe', requireUser, async (req, res) => {
+    const b = req.body ?? {};
+    let image = b.image;
+    if (!image && b.source) image = toDataUri(`media/${galleryOutput(b.source.generationId, b.source.index, req.user.id).file}`);
+    if (!image || !DATA_URI.test(String(image))) throw new HttpError(400, 'Add an image to describe.');
+    const r = await withPromptAi(req, (setting) => promptAi.describe({ image, forVideo: !!b.forVideo }, setting));
+    res.json({ ...r, credits: freshUser(req.user.id).credits });
+  });
 
   // ---------- credits ----------
   app.get('/api/credits', requireUser, (req, res) => {
@@ -317,6 +428,15 @@ export function createApp({ db, fal, dataDir, config = {} }) {
       .all()
       .map((u) => ({ ...u, isAdmin: !!u.isAdmin }));
     res.json({ users });
+  });
+
+  app.get('/api/admin/settings', requireUser, requireAdmin, (_req, res) => res.json({ promptAi: promptAiInfo() }));
+
+  app.post('/api/admin/settings', requireUser, requireAdmin, (req, res) => {
+    const v = req.body?.promptAi;
+    if (!PROMPT_AI_SETTINGS.includes(v)) throw new HttpError(400, `promptAi must be one of: ${PROMPT_AI_SETTINGS.join(', ')}.`);
+    setSetting(db, 'prompt_ai', v);
+    res.json({ promptAi: promptAiInfo() });
   });
 
   app.post('/api/admin/users/:id/credits', requireUser, requireAdmin, (req, res) => {

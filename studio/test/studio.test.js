@@ -8,15 +8,16 @@ import { openDb } from '../src/db.js';
 import { createFalProvider, extractMedia } from '../src/providers/fal.js';
 import { createWorker } from '../src/worker.js';
 import { composePrompt, findModel, MODELS } from '../src/models.js';
+import { createPromptAi } from '../src/llm.js';
 
 const PNG_1PX =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /** Boots an app on a random port and returns a cookie-keeping client. */
-async function startStudio({ fal = null, config = {} } = {}) {
+async function startStudio({ fal = null, promptAi = createPromptAi({ fal }), config = {} } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'studio-test-'));
   const db = openDb(join(dataDir, 'studio.db'));
-  const app = createApp({ db, fal, dataDir, config: { startingCredits: 500, newUserCredits: 50, ...config } });
+  const app = createApp({ db, fal, promptAi, dataDir, config: { startingCredits: 500, newUserCredits: 50, ...config } });
   const server = await new Promise((r) => {
     const s = app.listen(0, '127.0.0.1', () => r(s));
   });
@@ -258,7 +259,7 @@ describe('helpers', () => {
   });
 
   test('every model maps a prompt into its input', () => {
-    for (const m of MODELS) {
+    for (const m of MODELS.filter((x) => !x.tool)) {
       for (const mode of Object.keys(m.endpoints)) {
         const input = m.input({ prompt: 'p', aspect: m.aspects[0], duration: m.durations?.[0], numImages: 1, image: mode === 'image' ? PNG_1PX : undefined });
         assert.equal(input.prompt, 'p', m.key);
@@ -267,5 +268,147 @@ describe('helpers', () => {
     }
     assert.equal(findModel('veo3-fast').input({ prompt: 'p', duration: 8, aspect: '16:9' }).duration, '8s');
     assert.equal(composePrompt({ prompt: ' hi ', motion: 'none', style: 'none' }), 'hi');
+  });
+});
+
+describe('prompt AI', () => {
+  const claudeCalls = [];
+  let claudeReply = { stop_reason: 'end_turn', content: [{ type: 'text', text: '"A weathered astronaut trudges across crimson dunes at golden hour."' }] };
+  const fakeClaude = { beta: { messages: { create: async (args) => (claudeCalls.push(args), claudeReply) } } };
+
+  test('offline rules are free and need no key', async () => {
+    const s = await startStudio();
+    const a = s.client();
+    await a('/api/auth/register', { body: { email: 'me@example.com', password: 'longpassword' } });
+    const before = (await a('/api/credits')).body.credits;
+    const r = await a('/api/prompt/enhance', { body: { prompt: 'cat on a roof', kind: 'video' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.provider, 'local');
+    assert.match(r.body.prompt, /^cat on a roof\. Cinematic shot/);
+    assert.equal((await a('/api/credits')).body.credits, before);
+    assert.equal((await a('/api/prompt/describe', { body: { image: PNG_1PX } })).status, 400);
+    assert.ok((await a('/api/prompt/ideas?kind=image')).body.ideas.length > 5);
+    await s.close();
+  });
+
+  test('Claude: right request, 1 credit, refusal refunded', async () => {
+    const s = await startStudio({ promptAi: createPromptAi({ anthropicClient: fakeClaude }) });
+    const a = s.client();
+    await a('/api/auth/register', { body: { email: 'me@example.com', password: 'longpassword' } });
+    const before = (await a('/api/credits')).body.credits;
+
+    const r = await a('/api/prompt/enhance', { body: { prompt: 'astronaut desert', kind: 'video', mode: 'text', motion: 'orbit-left' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.provider, 'claude');
+    assert.equal(r.body.prompt, 'A weathered astronaut trudges across crimson dunes at golden hour.');
+    assert.equal(r.body.credits, before - 1);
+    const call = claudeCalls[0];
+    assert.equal(call.model, 'claude-opus-5-5');
+    assert.equal(call.fallbacks, 'default');
+    assert.deepEqual(call.betas, ['server-side-fallback-2026-07-01']);
+    assert.match(call.messages[0].content, /camera preset: orbit-left/);
+
+    const d = await a('/api/prompt/describe', { body: { image: PNG_1PX, forVideo: true } });
+    assert.equal(d.status, 200);
+    const img = claudeCalls[1].messages[0].content[0];
+    assert.equal(img.type, 'image');
+    assert.equal(img.source.media_type, 'image/png');
+
+    claudeReply = { stop_reason: 'refusal', content: [] };
+    const bal = (await a('/api/credits')).body.credits;
+    const refused = await a('/api/prompt/enhance', { body: { prompt: 'x', kind: 'image' } });
+    assert.equal(refused.status, 422);
+    assert.equal((await a('/api/credits')).body.credits, bal);
+    await s.close();
+  });
+
+  test('fal LLM and the admin provider setting', async () => {
+    const calls = [];
+    const fetchImpl = async (url, opts) => {
+      calls.push({ url, body: JSON.parse(opts.body) });
+      return new Response(JSON.stringify({ output: 'Improved by fal' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const fal = createFalProvider({ key: 'k', fetchImpl });
+    const s = await startStudio({ fal, promptAi: createPromptAi({ fal, anthropicClient: fakeClaude }) });
+    const a = s.client();
+    await a('/api/auth/register', { body: { email: 'me@example.com', password: 'longpassword' } });
+    assert.equal((await a('/api/me')).body.promptAi.active, 'claude'); // auto prefers Claude
+    const set = await a('/api/admin/settings', { body: { promptAi: 'fal' } });
+    assert.equal(set.body.promptAi.active, 'fal');
+    const r = await a('/api/prompt/enhance', { body: { prompt: 'x', kind: 'image' } });
+    assert.equal(r.body.prompt, 'Improved by fal');
+    assert.equal(calls[0].url, 'https://fal.run/fal-ai/any-llm');
+    assert.ok(calls[0].body.system_prompt.length > 50);
+    assert.equal((await a('/api/admin/settings', { body: { promptAi: 'nope' } })).status, 400);
+    await s.close();
+  });
+});
+
+describe('first + last frame and upscale (mocked fal)', () => {
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push({ url, method: opts.method ?? 'GET', body: opts.body && JSON.parse(opts.body) });
+    const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (opts.method === 'POST') {
+      const kind = /flux|clarity|imagen/.test(url) ? 'img' : 'vid';
+      return json({ request_id: `${kind}${calls.length}`, status_url: `https://queue.fal.run/x/requests/${kind}${calls.length}/status`, response_url: `https://queue.fal.run/x/requests/${kind}${calls.length}` });
+    }
+    if (url.endsWith('/status')) return json({ status: 'COMPLETED' });
+    if (url.startsWith('https://queue.fal.run')) return json(url.includes('/img') ? { images: [{ url: 'https://v3.fal.media/files/a.png' }] } : { video: { url: 'https://v3.fal.media/files/a.mp4' } });
+    return new Response(Buffer.from('BYTES'), { status: 200, headers: { 'content-type': url.endsWith('.png') ? 'image/png' : 'video/mp4' } });
+  };
+  let s, a;
+  before(async () => {
+    s = await startStudio({ fal: createFalProvider({ key: 'k', fetchImpl }), config: { startingCredits: 5000 } });
+    a = s.client();
+    await a('/api/auth/register', { body: { email: 'me@example.com', password: 'longpassword' } });
+  });
+  after(() => s.close());
+
+  test('Kling Pro sends start and tail frames; Veo uses first/last frame fields', async () => {
+    calls.length = 0;
+    const r = await a('/api/generations', { body: { mode: 'frames', modelKey: 'kling-2.1-pro', prompt: 'seed to tree', image: PNG_1PX, endImage: PNG_1PX, duration: 5 } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.generation.mode, 'frames');
+    assert.ok(r.body.generation.endUrl);
+    assert.match(calls[0].body.image_url, /^data:image\/png/);
+    assert.match(calls[0].body.tail_image_url, /^data:image\/png/);
+    assert.equal((await a(r.body.generation.endUrl)).status, 200);
+
+    calls.length = 0;
+    const v = await a('/api/generations', { body: { mode: 'frames', modelKey: 'veo3-fast', prompt: 'x', image: PNG_1PX, endImage: PNG_1PX } });
+    assert.equal(calls[0].url, 'https://queue.fal.run/fal-ai/veo3.1/fast/first-last-frame-to-video');
+    assert.ok(calls[0].body.first_frame_url && calls[0].body.last_frame_url);
+    assert.equal(calls[0].body.image_url, undefined);
+    assert.equal(v.status, 201);
+
+    const missing = await a('/api/generations', { body: { mode: 'frames', modelKey: 'kling-2.1-pro', prompt: 'x', image: PNG_1PX } });
+    assert.equal(missing.status, 400);
+    const unsupported = await a('/api/generations', { body: { mode: 'frames', modelKey: 'hailuo-02', prompt: 'x', image: PNG_1PX, endImage: PNG_1PX } });
+    assert.equal(unsupported.status, 400);
+  });
+
+  test('upscale an image and a video', async () => {
+    const img = await a('/api/generations', { body: { modelKey: 'flux-dev', prompt: 'fox' } });
+    const vid = await a('/api/generations', { body: { modelKey: 'hailuo-02', prompt: 'fox runs', duration: 6 } });
+    await s.worker.tick();
+
+    calls.length = 0;
+    const ui = await a(`/api/generations/${img.body.generation.id}/upscale`, { body: { index: 0 } });
+    assert.equal(ui.status, 201, JSON.stringify(ui.body));
+    assert.equal(ui.body.generation.mode, 'upscale');
+    assert.equal(ui.body.generation.cost, 5);
+    assert.equal(calls[0].url, 'https://queue.fal.run/fal-ai/clarity-upscaler');
+    assert.match(calls[0].body.image_url, /^data:image\/png;base64,/);
+
+    calls.length = 0;
+    const uv = await a(`/api/generations/${vid.body.generation.id}/upscale`, { body: {} });
+    assert.equal(uv.status, 201, JSON.stringify(uv.body));
+    assert.equal(uv.body.generation.cost, 18); // 3/s × 6s
+    assert.equal(calls[0].url, 'https://queue.fal.run/fal-ai/video-upscaler');
+    assert.equal(calls[0].body.video_url, 'https://v3.fal.media/files/a.mp4');
+
+    await s.worker.tick();
+    assert.equal((await a(`/api/generations/${ui.body.generation.id}/upscale`, { body: {} })).status, 400); // no double upscale
   });
 });

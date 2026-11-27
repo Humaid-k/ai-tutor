@@ -97,6 +97,18 @@ textarea:focus, input:focus, select:focus { border-color: #4a4a57; }
 .drop img { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; margin: 0 auto; }
 .drop .clear { position: absolute; top: 8px; right: 8px; }
 
+.frames { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+.frames .drop { padding: 12px 8px; font-size: 12px; min-height: 120px; display: grid; place-items: center; }
+.frames .drop img { max-height: 140px; }
+.frames-arrow { color: var(--muted); font-size: 18px; }
+.prompt-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: -8px; }
+.tool-btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-size: 12px; color: var(--muted); }
+.tool-btn:hover:not(:disabled) { color: var(--text); border-color: #444; }
+.tool-btn.primary { color: var(--accent); border-color: #3c4a12; background: #1a2008; }
+.tool-btn:disabled { opacity: .6; cursor: progress; }
+.prompt-ai-note { margin-left: auto; font-size: 11px; color: var(--muted); }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+
 details summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; }
 details[open] summary { margin-bottom: 10px; }
 .row { display: flex; gap: 10px; }

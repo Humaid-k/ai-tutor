@@ -41,6 +41,27 @@ export const MODELS = [
       }),
   },
   {
+    key: 'kling-2.1-pro',
+    label: 'Kling 2.1 Pro',
+    kind: 'video',
+    blurb: 'Image → video, and first + last frame transitions.',
+    endpoints: {
+      image: 'fal-ai/kling-video/v2.1/pro/image-to-video',
+      frames: 'fal-ai/kling-video/v2.1/pro/image-to-video',
+    },
+    durations: [5, 10],
+    aspects: [],
+    cost: { perSecond: 10 },
+    input: (p) =>
+      clean({
+        prompt: p.prompt,
+        negative_prompt: p.negativePrompt,
+        duration: String(p.duration),
+        image_url: p.image,
+        tail_image_url: p.endImage,
+      }),
+  },
+  {
     key: 'seedance-1-pro',
     label: 'Seedance 1.0 Pro',
     kind: 'video',
@@ -80,16 +101,19 @@ export const MODELS = [
     key: 'veo3-fast',
     label: 'Veo 3 Fast (with audio)',
     kind: 'video',
-    blurb: 'Generates sound and dialogue with the video.',
+    blurb: 'Generates sound and dialogue with the video. First + last frame uses Veo 3.1.',
     endpoints: {
       text: 'fal-ai/veo3/fast',
       image: 'fal-ai/veo3/fast/image-to-video',
+      frames: 'fal-ai/veo3.1/fast/first-last-frame-to-video',
     },
     durations: [8],
     aspects: ['16:9', '9:16'],
     cost: { perSecond: 25 },
     input: (p) =>
-      clean({
+      p.endImage
+        ? clean({ prompt: p.prompt, first_frame_url: p.image, last_frame_url: p.endImage, duration: `${p.duration}s`, generate_audio: true, seed: p.seed })
+        : clean({
         prompt: p.prompt,
         negative_prompt: p.image ? undefined : p.negativePrompt,
         duration: `${p.duration}s`,
@@ -146,6 +170,29 @@ export const MODELS = [
     cost: { perImage: 4 },
     input: (p) => clean({ prompt: p.prompt, image_url: p.image, seed: p.seed }),
   },
+
+  // ---------------- Tools (not shown in the model pickers) ----------------
+  {
+    key: 'upscale-image',
+    label: 'Upscale ×2 (Clarity)',
+    kind: 'image',
+    tool: 'upscale',
+    endpoints: { upscale: 'fal-ai/clarity-upscaler' },
+    aspects: [],
+    cost: { perImage: 5 },
+    input: (p) => clean({ image_url: p.image, upscale_factor: 2, prompt: p.prompt ? `${p.prompt}, masterpiece, best quality, highres` : undefined }),
+  },
+  {
+    key: 'upscale-video',
+    label: 'Video Upscale ×2',
+    kind: 'video',
+    tool: 'upscale',
+    endpoints: { upscale: 'fal-ai/video-upscaler' },
+    durations: [],
+    aspects: [],
+    cost: { perSecond: 3, minimum: 10 },
+    input: (p) => clean({ video_url: p.video, scale: 2 }),
+  },
 ];
 
 export const CAMERA_MOTIONS = [
@@ -189,9 +236,12 @@ export const STYLES = [
 export const findModel = (key) => MODELS.find((m) => m.key === key);
 
 export function estimateCost(model, { duration, numImages }) {
-  if (model.kind === 'video') return Math.ceil(model.cost.perSecond * duration);
-  return Math.ceil(model.cost.perImage * (numImages || 1));
+  const raw = model.kind === 'video' ? model.cost.perSecond * (duration || 5) : model.cost.perImage * (numImages || 1);
+  return Math.max(Math.ceil(raw), model.cost.minimum ?? 0);
 }
+
+/** Credits charged per Prompt AI call (improve / describe) when a paid provider is used. */
+export const PROMPT_AI_COST = 1;
 
 export function composePrompt({ prompt, motion, style }) {
   const parts = [prompt.trim()];

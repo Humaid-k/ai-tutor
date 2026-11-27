@@ -22,7 +22,9 @@ function errorMessage(body, status) {
   return `fal.ai request failed (HTTP ${status})`;
 }
 
-export function createFalProvider({ key, baseUrl = FAL_QUEUE_URL, fetchImpl = fetch }) {
+export const FAL_RUN_URL = 'https://fal.run';
+
+export function createFalProvider({ key, baseUrl = FAL_QUEUE_URL, runUrl = FAL_RUN_URL, fetchImpl = fetch }) {
   const headers = { Authorization: `Key ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' };
 
   // Never send the API key anywhere other than fal's queue host.
@@ -32,6 +34,13 @@ export function createFalProvider({ key, baseUrl = FAL_QUEUE_URL, fetchImpl = fe
 
   return {
     name: 'fal',
+    /** Synchronous call for fast endpoints (e.g. the LLMs used for prompt help). */
+    async run(endpoint, input) {
+      const res = await fetchImpl(`${runUrl}/${endpoint}`, { method: 'POST', headers, body: JSON.stringify(input), signal: AbortSignal.timeout(90_000) });
+      const body = await readJson(res);
+      if (!res.ok) throw new Error(errorMessage(body, res.status));
+      return body;
+    },
     async submit(endpoint, input) {
       const res = await fetchImpl(`${baseUrl}/${endpoint}`, { method: 'POST', headers, body: JSON.stringify(input) });
       const body = await readJson(res);

@@ -52,8 +52,23 @@ export function openDb(file) {
     );
     CREATE INDEX IF NOT EXISTS generations_user ON generations(user_id, id DESC);
     CREATE INDEX IF NOT EXISTS generations_pending ON generations(status);
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
+  // Additive migrations for databases created by earlier versions.
+  const cols = db.prepare('PRAGMA table_info(generations)').all().map((c) => c.name);
+  if (!cols.includes('end_file')) db.exec('ALTER TABLE generations ADD COLUMN end_file TEXT'); // last frame for first+last-frame video
   return db;
+}
+
+export function getSetting(db, key, fallback) {
+  return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value ?? fallback;
+}
+
+export function setSetting(db, key, value) {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
 }
 
 export function tx(db, fn) {

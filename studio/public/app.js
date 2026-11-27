@@ -8,7 +8,7 @@ function h(tag, props = {}, ...children) {
     if (k === 'class') el.className = v;
     else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k in el && typeof v !== 'string') el[k] = v;
+    else if (k === 'value' || (k in el && typeof v !== 'string')) el[k] = v; // textarea value must be a property
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat(Infinity)) {
@@ -48,10 +48,12 @@ const S = {
   me: null,
   demo: false,
   signupOpen: false,
+  promptAi: null,
+  ideas: {},
   catalog: null,
   form: {
-    video: { mode: 'text', modelKey: null, prompt: '', motion: 'none', aspect: '16:9', duration: 5, negativePrompt: '', seed: '', image: null, source: null },
-    image: { mode: 'text', modelKey: null, prompt: '', style: 'none', aspect: '16:9', numImages: 1, negativePrompt: '', seed: '', image: null, source: null },
+    video: { mode: 'text', modelKey: null, prompt: '', motion: 'none', style: 'none', aspect: '16:9', duration: 5, negativePrompt: '', seed: '', image: null, source: null, endImage: null, endSource: null, prevPrompt: null },
+    image: { mode: 'text', modelKey: null, prompt: '', style: 'none', aspect: '16:9', numImages: 1, negativePrompt: '', seed: '', image: null, source: null, endImage: null, endSource: null, prevPrompt: null },
   },
   pollTimer: null,
   submitting: false,
@@ -88,6 +90,7 @@ async function boot() {
   S.me = me.user;
   S.demo = me.demo;
   S.signupOpen = me.signupOpen;
+  S.promptAi = me.promptAi;
   S.catalog = catalog;
   window.addEventListener('hashchange', render);
   render();
@@ -133,6 +136,7 @@ function authView() {
           try {
             const r = await api(`/api/auth/${mode}`, { body: { email: email.value, password: pass.value, name: name.value } });
             S.me = r.user;
+            S.promptAi = (await api('/api/me')).promptAi;
             if (!location.hash || location.hash === '#/') location.hash = '#/video'; // triggers render via hashchange
             else render();
           } catch (ex) {
@@ -183,7 +187,7 @@ function createView(kind) {
   const feed = h('section', {}, h('div', { class: 'feed-head' }, h('h1', {}, kind === 'video' ? 'Your videos' : 'Your images'), h('a', { href: '#/gallery', class: 'icon-btn', style: { textDecoration: 'none' } }, 'Open gallery')), feedGrid);
 
   const drawControls = () => {
-    const models = S.catalog.models.filter((m) => m.kind === kind && m.modes.includes(f.mode));
+    const models = S.catalog.models.filter((m) => m.kind === kind && !m.tool && m.modes.includes(f.mode));
     if (!models.some((m) => m.key === f.modelKey)) f.modelKey = models[0]?.key;
     const model = modelByKey(f.modelKey);
     if (model.aspects.length && !model.aspects.includes(f.aspect)) f.aspect = model.aspects[0];
@@ -197,26 +201,31 @@ function createView(kind) {
     const seg = (values, current, onPick, fmt = (v) => v) =>
       h('div', { class: 'seg' }, values.map((v) => h('button', { class: v === current ? 'on' : '', onclick: () => { onPick(v); drawControls(); } }, fmt(v))));
 
-    const textModeLabel = kind === 'video' ? 'Text → Video' : 'Text → Image';
-    const imageModeLabel = kind === 'video' ? 'Image → Video' : 'Edit image';
-
-    controls.replaceChildren(...[
-      h('div', { class: 'tabs' },
-        h('button', { class: f.mode === 'text' ? 'on' : '', onclick: () => { f.mode = 'text'; drawControls(); } }, textModeLabel),
-        h('button', { class: f.mode === 'image' ? 'on' : '', onclick: () => { f.mode = 'image'; drawControls(); } }, imageModeLabel)),
-
-      f.mode === 'image' && imageDrop(f, drawControls, kind === 'video' ? 'Start frame' : 'Image to edit'),
-
-      h('label', { class: 'field' }, h('span', {}, 'Prompt'),
-        h('textarea', {
+    const modes = kind === 'video'
+      ? [['text', 'Text → Video'], ['image', 'Image → Video'], ['frames', 'Start + End']]
+      : [['text', 'Text → Image'], ['image', 'Edit image']];
+    const promptBox = h('textarea', {
           placeholder: kind === 'video'
-            ? (f.mode === 'image' ? 'Describe what happens: “she turns and smiles as wind blows her hair”' : 'A lone astronaut walking across red dunes at golden hour, dust swirling')
+            ? (f.mode === 'frames' ? 'Describe the transition: “the seedling grows into a tall tree as the seasons change”' : f.mode === 'image' ? 'Describe what happens: “she turns and smiles as wind blows her hair”' : 'A lone astronaut walking across red dunes at golden hour, dust swirling')
             : (f.mode === 'image' ? 'Describe the change: “make it night, add neon signs”' : 'Portrait of an old fisherman, weathered face, morning fog over the harbor'),
           value: f.prompt,
           maxLength: 2000,
           oninput: (e) => (f.prompt = e.target.value),
           onkeydown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) genBtn.click(); },
-        })),
+        });
+
+    controls.replaceChildren(...[
+      h('div', { class: 'tabs', style: { gridTemplateColumns: `repeat(${modes.length}, 1fr)` } },
+        modes.map(([m, label]) => h('button', { class: f.mode === m ? 'on' : '', onclick: () => { f.mode = m; drawControls(); } }, label))),
+
+      f.mode === 'image' && imageDrop(f, 'image', 'source', drawControls, kind === 'video' ? 'Start frame' : 'Image to edit'),
+      f.mode === 'frames' && h('div', { class: 'frames' },
+        imageDrop(f, 'image', 'source', drawControls, 'First frame'),
+        h('span', { class: 'frames-arrow', 'aria-hidden': 'true' }, '→'),
+        imageDrop(f, 'endImage', 'endSource', drawControls, 'Last frame')),
+
+      h('label', { class: 'field' }, h('span', {}, 'Prompt'), promptBox),
+      promptTools(kind, f, promptBox, drawControls),
 
       kind === 'video' &&
         h('div', {}, h('h2', {}, 'Camera motion'),
@@ -254,18 +263,18 @@ function createView(kind) {
   return h('main', { class: 'create' }, controls, feed);
 }
 
-function imageDrop(f, redraw, label) {
+function imageDrop(f, imgKey, srcKey, redraw, label) {
   const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', style: { display: 'none' }, onchange: (e) => e.target.files[0] && load(e.target.files[0]) });
   const load = async (file) => {
     try {
-      f.image = await resizeImage(file);
-      f.source = null;
+      f[imgKey] = await resizeImage(file);
+      f[srcKey] = null;
       redraw();
     } catch (e) {
       toast(e.message, true);
     }
   };
-  const preview = f.image ?? f.source?.url;
+  const preview = f[imgKey] ?? f[srcKey]?.url;
   const zone = h(
     'div',
     {
@@ -280,10 +289,83 @@ function imageDrop(f, redraw, label) {
     input,
     preview
       ? [h('img', { src: preview, alt: 'Input image' }),
-         h('button', { class: 'icon-btn clear', onclick: (e) => { e.stopPropagation(); f.image = null; f.source = null; redraw(); } }, 'Remove')]
+         h('button', { class: 'icon-btn clear', onclick: (e) => { e.stopPropagation(); f[imgKey] = null; f[srcKey] = null; redraw(); } }, 'Remove')]
       : h('div', {}, h('b', {}, label), h('div', {}, 'Drop, paste or click to upload (PNG, JPEG, WebP)')),
   );
   return zone;
+}
+
+const PROVIDER_NAME = { claude: 'Claude', fal: 'fal.ai', local: 'offline rules' };
+
+/** Improve / Surprise me / Describe image / Undo, under the prompt box. */
+function promptTools(kind, f, box, redraw) {
+  const ai = S.promptAi ?? { active: 'local', cost: 1 };
+  const paidNote = ai.active === 'local' ? 'free' : `${ai.cost} credit`;
+  const setPrompt = (text) => {
+    f.prevPrompt = f.prompt;
+    f.prompt = text;
+    box.value = text;
+    redraw();
+  };
+  const busy = async (btn, label, fn) => {
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = label;
+    try {
+      await fn();
+    } catch (e) {
+      toast(e.message, true);
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  };
+
+  const improve = h('button', {
+    class: 'tool-btn primary',
+    title: `Rewrite your idea into a detailed prompt using ${PROVIDER_NAME[ai.active]} (${paidNote})`,
+    onclick: () => busy(improve, 'Improving…', async () => {
+      if (!f.prompt.trim()) throw new Error('Type a rough idea first, even a few words.');
+      const r = await api('/api/prompt/enhance', { body: { prompt: f.prompt, kind, mode: f.mode, motion: f.motion, style: f.style } });
+      if (r.credits !== undefined) setCredits(r.credits);
+      setPrompt(r.prompt);
+      toast(`Prompt improved with ${PROVIDER_NAME[r.provider]}`);
+    }),
+  }, '✨ Improve');
+
+  const surprise = h('button', {
+    class: 'tool-btn',
+    title: 'Fill in a ready-made idea',
+    onclick: () => busy(surprise, '…', async () => {
+      S.ideas[kind] ??= (await api(`/api/prompt/ideas?kind=${kind}`)).ideas;
+      const list = S.ideas[kind];
+      const idea = list[Math.floor(Math.random() * list.length)];
+      if (idea.motion && kind === 'video') f.motion = idea.motion;
+      if (idea.style) f.style = idea.style;
+      setPrompt(idea.prompt);
+    }),
+  }, '🎲 Surprise me');
+
+  const hasImage = f.mode !== 'text' && (f.image || f.source);
+  const describe = hasImage && ai.active !== 'local' && h('button', {
+    class: 'tool-btn',
+    title: kind === 'video' ? 'Write a motion prompt from your start frame' : 'Write a prompt that describes your image',
+    onclick: () => busy(describe, 'Looking…', async () => {
+      const r = await api('/api/prompt/describe', {
+        body: {
+          image: f.image ?? undefined,
+          source: !f.image && f.source ? { generationId: f.source.generationId, index: f.source.index } : undefined,
+          forVideo: kind === 'video',
+        },
+      });
+      if (r.credits !== undefined) setCredits(r.credits);
+      setPrompt(r.prompt);
+    }),
+  }, kind === 'video' ? '🖼 Prompt from frame' : '🖼 Describe image');
+
+  const undo = f.prevPrompt !== null && h('button', { class: 'tool-btn', title: 'Go back to your previous prompt', onclick: () => { const p = f.prevPrompt; f.prevPrompt = null; f.prompt = p; box.value = p; redraw(); } }, '↶ Undo');
+
+  return h('div', { class: 'prompt-tools' }, improve, surprise, describe, undo,
+    h('span', { class: 'prompt-ai-note' }, `Prompt AI: ${PROVIDER_NAME[ai.active]}`));
 }
 
 /** Downscale to ≤1600px and re-encode, so uploads stay small. */
@@ -308,7 +390,8 @@ function resizeImage(file) {
 async function submit(kind, btn, onDone) {
   const f = S.form[kind];
   if (!f.prompt.trim()) return toast('Write a prompt first.', true);
-  if (f.mode === 'image' && !f.image && !f.source) return toast('Add an input image first.', true);
+  if (f.mode !== 'text' && !f.image && !f.source) return toast(f.mode === 'frames' ? 'Add the first frame.' : 'Add an input image first.', true);
+  if (f.mode === 'frames' && !f.endImage && !f.endSource) return toast('Add the last frame.', true);
   S.submitting = true;
   btn.disabled = true;
   btn.textContent = 'Submitting…';
@@ -318,8 +401,11 @@ async function submit(kind, btn, onDone) {
       body: {
         modelKey: f.modelKey, prompt: f.prompt, aspect: f.aspect, negativePrompt: f.negativePrompt, seed: Number.isInteger(seed) ? seed : undefined,
         motion: f.motion, style: f.style, duration: f.duration, numImages: f.numImages,
-        image: f.mode === 'image' ? f.image ?? undefined : undefined,
-        source: f.mode === 'image' && !f.image && f.source ? { generationId: f.source.generationId, index: f.source.index } : undefined,
+        mode: f.mode,
+        image: f.mode !== 'text' ? f.image ?? undefined : undefined,
+        source: f.mode !== 'text' && !f.image && f.source ? { generationId: f.source.generationId, index: f.source.index } : undefined,
+        endImage: f.mode === 'frames' ? f.endImage ?? undefined : undefined,
+        endSource: f.mode === 'frames' && !f.endImage && f.endSource ? { generationId: f.endSource.generationId, index: f.endSource.index } : undefined,
       },
     });
     setCredits(r.credits);
@@ -385,9 +471,14 @@ function media(o, { controls = false } = {}) {
 
 function useAsInput(g, index, targetKind) {
   const f = S.form[targetKind];
-  f.mode = 'image';
-  f.image = null;
-  f.source = { generationId: g.id, index, url: g.outputs[index].url };
+  const ref = { generationId: g.id, index, url: g.outputs[index].url };
+  if (targetKind === 'video' && f.mode === 'frames' && (f.image || f.source) && !f.endImage && !f.endSource) {
+    f.endSource = ref; // fill the empty "last frame" slot
+  } else {
+    if (!(targetKind === 'video' && f.mode === 'frames')) f.mode = 'image';
+    f.image = null;
+    f.source = ref;
+  }
   closeLightbox();
   location.hash = `#/${targetKind}`;
   if (route() === targetKind) render();
@@ -401,7 +492,12 @@ function reuse(g) {
   });
   if (g.kind === 'video') Object.assign(f, { motion: g.params.motion ?? 'none', duration: g.params.duration ?? f.duration });
   else f.numImages = g.params.numImages ?? 1;
-  if (g.mode === 'image' && g.sourceUrl) { f.image = null; f.source = null; toast('Settings copied. Add the input image again.'); }
+  if (g.mode === 'upscale') f.mode = 'text';
+  f.prevPrompt = null;
+  if ((g.mode === 'image' || g.mode === 'frames') && g.sourceUrl) {
+    Object.assign(f, { image: null, source: null, endImage: null, endSource: null });
+    toast('Settings copied. Add the input image again.');
+  }
   closeLightbox();
   location.hash = `#/${g.kind}`;
   if (route() === g.kind) render();
@@ -416,11 +512,31 @@ function actions(g, refresh, index = 0) {
     done && out && h('a', { href: `${out.url}?download=1`, onclick: (e) => e.stopPropagation() }, 'Download'),
     canUse && h('button', { onclick: (e) => { e.stopPropagation(); useAsInput(g, index, 'video'); } }, 'Animate'),
     canUse && h('button', { onclick: (e) => { e.stopPropagation(); useAsInput(g, index, 'image'); } }, 'Edit'),
+    done && out && g.mode !== 'upscale' && (!out.demo || S.demo) &&
+      h('button', { title: 'Make a sharper ×2 version', onclick: (e) => { e.stopPropagation(); upscale(g, index, refresh); } }, 'Upscale'),
     h('button', { onclick: (e) => { e.stopPropagation(); reuse(g); } }, 'Reuse'),
     (done || g.status === 'failed') &&
       h('button', { onclick: async (e) => { e.stopPropagation(); if (!confirm('Delete this generation?')) return; try { await api(`/api/generations/${g.id}`, { method: 'DELETE' }); closeLightbox(); refresh(); } catch (ex) { toast(ex.message, true); } } }, 'Delete'),
   );
 }
+
+async function upscale(g, index, refresh) {
+  const model = S.catalog.models.find((m) => m.key === (g.kind === 'video' ? 'upscale-video' : 'upscale-image'));
+  const cost = g.kind === 'video' ? Math.max(Math.ceil(model.cost.perSecond * (g.params.duration || 5)), model.cost.minimum ?? 0) : model.cost.perImage;
+  if (!confirm(`Upscale this ${g.kind} ×2 for ${cost} credits (≈ ${fmtUsd(cost)})?`)) return;
+  try {
+    const r = await api(`/api/generations/${g.id}/upscale`, { body: { index } });
+    setCredits(r.credits);
+    toast(`Upscaling… #${r.generation.id}`);
+    closeLightbox();
+    refresh();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+const modeTag = (g) =>
+  g.mode === 'upscale' ? `${g.kind} · upscaled` : g.kind === 'video' ? `${g.params.duration}s video${g.mode === 'frames' ? ' · frames' : ''}` : g.mode === 'image' ? 'image edit' : 'image';
 
 function card(g, refresh) {
   const aspect = (g.params.aspect ?? '16:9').replace(':', ' / ');
@@ -432,7 +548,7 @@ function card(g, refresh) {
   return h('article', { class: 'card', 'data-id': g.id, 'data-sig': signature(g) },
     h('div', { class: 'thumb', style: { aspectRatio: g.mode === 'text' ? aspect : '16 / 9' }, onclick: () => g.status === 'completed' && openLightbox(g, refresh) },
       body,
-      h('span', { class: 'tag' }, g.kind === 'video' ? `${g.params.duration}s video` : 'image'),
+      h('span', { class: 'tag' }, modeTag(g)),
       g.outputs.length > 1 && h('span', { class: 'count' }, `×${g.outputs.length}`)),
     h('div', { class: 'meta' },
       h('p', { title: g.prompt }, g.prompt),
@@ -453,7 +569,7 @@ function openLightbox(g, refresh) {
   const style = S.catalog.styles.find((s) => s.key === g.params.style);
   const rows = [
     ['Model', g.modelLabel],
-    ['Mode', g.mode === 'text' ? 'From text' : 'From image'],
+    ['Mode', { text: 'From text', image: 'From image', frames: 'First + last frame', upscale: `Upscale of #${g.params.upscaleOf?.id}` }[g.mode] ?? g.mode],
     g.kind === 'video' && ['Duration', `${g.params.duration}s`],
     motion && motion.key !== 'none' && ['Camera', motion.label],
     style && style.key !== 'none' && ['Style', style.label],
@@ -472,7 +588,10 @@ function openLightbox(g, refresh) {
       h('h2', {}, 'Prompt'),
       h('div', { class: 'lb-prompt' }, g.prompt),
       g.fullPrompt !== g.prompt && h('details', {}, h('summary', {}, 'Prompt sent to the model'), h('div', { class: 'lb-prompt' }, g.fullPrompt)),
-      g.sourceUrl && h('div', {}, h('h2', {}, 'Input image'), h('img', { src: g.sourceUrl, alt: 'Input', style: { maxWidth: '100%', borderRadius: '8px' } })),
+      g.sourceUrl && g.mode !== 'upscale' && h('div', {}, h('h2', {}, g.mode === 'frames' ? 'First → last frame' : 'Input image'),
+        h('div', { class: 'row' },
+          h('img', { src: g.sourceUrl, alt: 'Input', style: { maxWidth: '100%', borderRadius: '8px' } }),
+          g.endUrl && h('img', { src: g.endUrl, alt: 'Last frame', style: { maxWidth: '100%', borderRadius: '8px' } }))),
       h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])),
       actions(g, refresh)));
   document.body.append(box);
@@ -544,12 +663,40 @@ function creditsView() {
 }
 
 // ---------- admin ----------
+function promptAiSettings() {
+  const box = h('div', { class: 'panel', style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  const draw = (info) => {
+    S.promptAi = info;
+    const opt = (value, label, enabled, hint) =>
+      h('button', {
+        class: 'chip model' + (info.setting === value ? ' on' : ''),
+        disabled: !enabled,
+        onclick: async () => {
+          try {
+            draw((await api('/api/admin/settings', { body: { promptAi: value } })).promptAi);
+            toast('Prompt AI updated');
+          } catch (e) { toast(e.message, true); }
+        },
+      }, h('div', {}, label, h('small', {}, hint)));
+    box.replaceChildren(
+      h('h2', {}, 'Prompt AI (Improve / Describe image)'),
+      h('p', { class: 'sub', style: { margin: 0 } }, `Now using: ${PROVIDER_NAME[info.active]}. Each call costs ${info.cost} credit (offline rules are free).`),
+      h('div', { class: 'models' },
+        opt('auto', 'Auto', true, 'Claude if its key is set, otherwise fal.ai, otherwise offline rules'),
+        opt('claude', `Claude${info.claudeModel ? ` (${info.claudeModel})` : ''}`, info.available.claude, info.available.claude ? 'Best prompt writing' : 'Set ANTHROPIC_API_KEY in studio/.env to enable'),
+        opt('fal', 'fal.ai LLM', info.available.fal, info.available.fal ? 'Uses your FAL_KEY' : 'Set FAL_KEY in studio/.env to enable'),
+        opt('off', 'Offline rules only', true, 'Free, simple keyword enrichment; no image describing')));
+  };
+  api('/api/admin/settings').then((r) => draw(r.promptAi)).catch((e) => toast(e.message, true));
+  return box;
+}
+
 function adminView() {
   const main = h('main', { class: 'page', style: { maxWidth: '1000px' } }, h('h1', {}, 'Admin'),
     h('p', { class: 'sub' }, S.demo ? 'Demo mode: set FAL_KEY in studio/.env and restart to generate for real.' : 'Connected to fal.ai.',
       ' To let other people sign up, set ALLOW_SIGNUP=true in studio/.env.'));
   const table = h('div', { class: 'panel' });
-  main.append(table);
+  main.append(promptAiSettings(), h('h2', { style: { margin: '22px 0 8px' } }, 'Users'), table);
   const load = () => api('/api/admin/users').then(({ users }) => {
     table.replaceChildren(h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Generations'), h('th', {}, 'Credits'), h('th', {}, 'Add / remove credits'))),

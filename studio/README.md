@@ -9,8 +9,10 @@ FLUX, Imagen and more.
 
 | | |
 |---|---|
-| **Video** | Text → video and image → video (start frame). 20 camera-motion presets, style presets, aspect ratio, duration, negative prompt, seed. |
+| **Video** | Text → video, image → video (start frame), and **Start + End**: give a first and a last frame and the model animates between them. 20 camera-motion presets, style presets, aspect ratio, duration, negative prompt, seed. |
 | **Image** | Text → image (1–4 per run) with style presets, plus **Edit image** (FLUX Kontext: "make it night, add neon signs"). |
+| **Prompt AI** | **✨ Improve** rewrites a rough idea ("cat on roof night") into a detailed cinematic prompt. **🖼 Describe image / Prompt from frame** writes a prompt from your uploaded image. **🎲 Surprise me** fills in a ready-made idea with a matching camera move or style. **↶ Undo** brings back your text. Runs on Claude or fal.ai (1 credit per call), or free offline rules. |
+| **Upscale** | One click on any result makes a sharper ×2 version (Clarity upscaler for images, video upscaler for videos). |
 | **Chain them** | Every image in the gallery has **Animate** (sends it to image → video) and **Edit** buttons, like Higgsfield's workflow. |
 | **Gallery** | All results saved on your computer, with filters (videos / images / favorites), prompt search, download, reuse settings, delete. |
 | **Accounts + credits** | Sign-in, credit balance and a ledger. Credits are a **spending cap**: each run is charged up front (1 credit ≈ $0.01) and refunded automatically if it fails. The first account is admin and can top up any account. |
@@ -30,6 +32,13 @@ npm start
 Open **http://localhost:4100**, create your account (the first account becomes the admin with 2,000 credits ≈ $20),
 and start generating.
 
+### Prompt AI with Claude (optional)
+
+Create a key at [console.anthropic.com](https://console.anthropic.com/settings/keys) and set `ANTHROPIC_API_KEY=...` in
+`studio/.env`. With `PROMPT_AI=auto` the studio then uses Claude for **Improve** and **Describe image**. Without it, it
+uses fal.ai's LLM through your `FAL_KEY`, and with neither key it falls back to simple offline rules. Claude calls use
+low effort (fast and cheap) and the API's built-in fallback, so if one model declines, another finishes the request.
+
 ### Getting a fal.ai key
 
 1. Sign up at [fal.ai](https://fal.ai) and add billing credit.
@@ -44,6 +53,10 @@ Your real bill is on fal.ai. The credit numbers here are estimates for your loca
 | Variable | Default | Meaning |
 |---|---|---|
 | `FAL_KEY` | empty | fal.ai API key. Empty = demo mode. |
+| `ANTHROPIC_API_KEY` | empty | Claude key for Prompt AI (best quality). Optional. |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | Claude model used for Prompt AI. |
+| `PROMPT_AI` | `auto` | `auto` (Claude, else fal.ai, else offline), `claude`, `fal` or `off`. The admin can change it on the Admin page. |
+| `FAL_LLM_MODEL` | fal's default | Model for fal's `any-llm` endpoint when Prompt AI uses fal.ai. |
 | `STUDIO_DEMO` | empty | `1` forces demo mode even with a key. |
 | `STARTING_CREDITS` | `2000` | Credits for the first (admin) account. |
 | `NEW_USER_CREDITS` | `100` | Credits for later accounts. |
@@ -56,13 +69,17 @@ Your real bill is on fal.ai. The credit numbers here are estimates for your loca
 | Model | Type | Est. credits |
 |---|---|---|
 | Kling 2.1 Master | text/image → video, 5 or 10 s | 28 / second |
+| Kling 2.1 Pro | image → video and **start + end frame**, 5 or 10 s | 10 / second |
 | Seedance 1.0 Pro | text/image → video, 1080p | 13 / second |
 | Hailuo 02 Standard | text/image → video, 6 or 10 s | 5 / second |
-| Veo 3 Fast | text/image → video with audio, 8 s | 25 / second |
+| Veo 3 Fast | text/image → video with audio, 8 s (start + end frame uses Veo 3.1) | 25 / second |
 | FLUX.1 [dev] | text → image | 3 / image |
 | FLUX1.1 [pro] Ultra | text → image | 6 / image |
 | Imagen 4 | text → image | 5 / image |
 | FLUX.1 Kontext [pro] | edit an image | 4 / image |
+| Clarity upscaler | image ×2 | 5 / image |
+| Video upscaler | video ×2 | 3 / second (min 10) |
+| Prompt AI | Claude or fal.ai LLM | 1 per call |
 
 **Adding a model:** copy an entry in `src/models.js`, set its fal endpoint id (from the model's page on fal.ai), and
 map the form fields to its inputs in `input()`. Camera moves and styles are also defined there, as plain prompt text.

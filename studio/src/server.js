@@ -33,6 +33,8 @@ const app = createApp({
     newUserCredits: int(process.env.NEW_USER_CREDITS, 100),
     allowSignup: process.env.ALLOW_SIGNUP === 'true',
     secureCookies: process.env.SECURE_COOKIES === 'true',
+    adminEmail: process.env.ADMIN_EMAIL || undefined,
+    trustProxy: process.env.TRUST_PROXY === 'true',
   },
 });
 

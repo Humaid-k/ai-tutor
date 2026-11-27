@@ -412,3 +412,14 @@ describe('first + last frame and upscale (mocked fal)', () => {
     assert.equal((await a(`/api/generations/${ui.body.generation.id}/upscale`, { body: {} })).status, 400); // no double upscale
   });
 });
+
+test('ADMIN_EMAIL reserves the first account for the owner', async () => {
+  const s = await startStudio({ config: { adminEmail: 'Owner@Example.com' } });
+  const a = s.client();
+  assert.equal((await a('/api/auth/register', { body: { email: 'stranger@example.com', password: 'longpassword' } })).status, 403);
+  const ok = await a('/api/auth/register', { body: { email: 'owner@example.com', password: 'longpassword' } });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.user.isAdmin, true);
+  assert.equal((await a('/api/health')).status, 200);
+  await s.close();
+});

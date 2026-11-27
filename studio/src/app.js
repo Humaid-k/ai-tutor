@@ -45,6 +45,7 @@ export function createApp({ db, fal, promptAi = null, dataDir, config = {} }) {
 
   const app = express();
   app.disable('x-powered-by');
+  if (cfg.trustProxy) app.set('trust proxy', 1); // behind Render's proxy: real client IP for login rate limiting
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
@@ -86,6 +87,8 @@ export function createApp({ db, fal, promptAi = null, dataDir, config = {} }) {
     return e.count >= 10;
   };
 
+  app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
   app.get('/api/me', (req, res) => {
     res.json({ user: req.user, signupOpen: signupOpen(), demo: !fal, promptAi: promptAiInfo() });
   });
@@ -98,6 +101,10 @@ export function createApp({ db, fal, promptAi = null, dataDir, config = {} }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email.');
     if (password.length < 8) throw new HttpError(400, 'Password must be at least 8 characters.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'That email already has an account.');
+    // On a public deployment, only the owner's email may claim the first (admin) account.
+    if (userCount() === 0 && cfg.adminEmail && email !== cfg.adminEmail.trim().toLowerCase()) {
+      throw new HttpError(403, 'This studio is private. The first account must use the owner’s email (ADMIN_EMAIL).');
+    }
 
     const id = tx(db, () => {
       const first = userCount() === 0;

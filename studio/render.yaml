@@ -1,0 +1,48 @@
+# Render Blueprint for AI Studio (separate from the tutor's render.yaml at the repo root).
+# Render → New → Blueprint → pick this repository → set "Blueprint Path" to: studio/render.yaml
+# You are asked for the values marked `sync: false`; they are never stored in this file.
+services:
+  - type: web
+    name: ai-studio
+    runtime: node
+    rootDir: studio
+    # Deploys this branch. After it is merged, change to `main`.
+    branch: ccr-9e5dc058-is4z5n
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    # A persistent disk keeps your account, credits and generated videos across restarts.
+    # Disks need a paid plan; `starter` is the smallest (always on, no sleeping).
+    plan: starter
+    disk:
+      name: studio-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: PROMPT_AI
+        value: auto
+      - key: STARTING_CREDITS
+        value: "2000"
+      - key: ALLOW_SIGNUP
+        value: "false"
+      # Prompted during setup:
+      # Only this email can create the first (admin) account — protects the public link.
+      - key: ADMIN_EMAIL
+        sync: false
+      # fal.ai key for real videos/images. Leave empty to start in demo mode.
+      - key: FAL_KEY
+        sync: false
+      # Optional: Claude key for the best "Improve prompt" results.
+      - key: ANTHROPIC_API_KEY
+        sync: false

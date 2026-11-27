@@ -48,6 +48,23 @@ low effort (fast and cheap) and the API's built-in fallback, so if one model dec
 Your real bill is on fal.ai. The credit numbers here are estimates for your local cap. Edit the prices in
 `src/models.js` if fal's prices change.
 
+## Put it online (use it from your phone)
+
+`localhost` only works on the computer running the studio. To get a real link, deploy it to Render:
+
+1. Go to [dashboard.render.com](https://dashboard.render.com) → **New** → **Blueprint**, and connect the `ai-tutor` repository.
+2. Set **Blueprint Path** to `studio/render.yaml` (this keeps it separate from the tutor app).
+3. Fill in when asked:
+   - `ADMIN_EMAIL`: **your** email. Only this email can create the first (admin) account, so strangers can't take over your studio.
+   - `FAL_KEY`: your fal.ai key (leave empty to start in demo mode).
+   - `ANTHROPIC_API_KEY`: optional, for Claude prompt writing.
+4. Click **Apply**. After a few minutes Render shows your link, like `https://ai-studio-xxxx.onrender.com`.
+5. Open it on your phone, sign up with the email from step 3, and use **Add to Home screen** in your browser to get an app icon.
+
+Cost: Render's **Starter** plan (about $7/month) plus a 5 GB disk (about $1.25/month). The disk is what keeps your
+account, credits and videos when the server restarts; Render's free plan can't have one. fal.ai and Claude usage are
+billed separately by them.
+
 ## Settings (`studio/.env`)
 
 | Variable | Default | Meaning |
@@ -63,6 +80,8 @@ Your real bill is on fal.ai. The credit numbers here are estimates for your loca
 | `ALLOW_SIGNUP` | `false` | Let other people create accounts. |
 | `PORT` / `HOST` | `4100` / `127.0.0.1` | `HOST=0.0.0.0` opens it to your home network (e.g. your phone). |
 | `DATA_DIR` | `data` | Where the database, uploads and generated files go. |
+| `ADMIN_EMAIL` | empty | If set, only this email can create the first (admin) account. Always set it when the studio is online. |
+| `TRUST_PROXY` / `SECURE_COOKIES` | `false` | Set both to `true` when hosted behind HTTPS (the Render file does this). |
 
 ## Models
 

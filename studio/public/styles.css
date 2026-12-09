@@ -192,3 +192,4 @@ th { color: var(--muted); font-weight: 600; }
   .page { padding: 16px; }
   .filters input { width: 100%; }
 }
+.ephemeral-note { background: #2b2200; color: #ffd75e; border-bottom: 1px solid #4a3c00; padding: 8px 20px; font-size: 13px; }

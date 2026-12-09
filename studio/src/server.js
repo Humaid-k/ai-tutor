@@ -35,6 +35,7 @@ const app = createApp({
     secureCookies: process.env.SECURE_COOKIES === 'true',
     adminEmail: process.env.ADMIN_EMAIL || undefined,
     trustProxy: process.env.TRUST_PROXY === 'true',
+    ephemeral: process.env.EPHEMERAL_STORAGE === 'true',
   },
 });
 

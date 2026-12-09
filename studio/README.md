@@ -61,9 +61,13 @@ Your real bill is on fal.ai. The credit numbers here are estimates for your loca
 4. Click **Apply**. After a few minutes Render shows your link, like `https://ai-studio-xxxx.onrender.com`.
 5. Open it on your phone, sign up with the email from step 3, and use **Add to Home screen** in your browser to get an app icon.
 
-Cost: Render's **Starter** plan (about $7/month) plus a 5 GB disk (about $1.25/month). The disk is what keeps your
-account, credits and videos when the server restarts; Render's free plan can't have one. fal.ai and Claude usage are
-billed separately by them.
+Cost: the Render file uses the **free** plan, so no card is needed. The catch: a free server sleeps after ~15 minutes
+without use, and because free servers have no disk, **everything is erased when it wakes up** (account, credits,
+gallery). You sign up again, and should download results you want to keep. The app shows a yellow banner as a reminder.
+
+To keep your data, change `plan: free` to `plan: starter` in `studio/render.yaml`, add a disk
+(`disk: {name: studio-data, mountPath: /var/data, sizeGB: 5}`), set `DATA_DIR=/var/data` and remove
+`EPHEMERAL_STORAGE` (about $8–9/month on Render).
 
 ## Settings (`studio/.env`)
 

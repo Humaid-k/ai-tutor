@@ -12,20 +12,17 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true
-    # A persistent disk keeps your account, credits and generated videos across restarts.
-    # Disks need a paid plan; `starter` is the smallest (always on, no sleeping).
-    plan: starter
-    disk:
-      name: studio-data
-      mountPath: /var/data
-      sizeGB: 5
+    # Free plan: no card needed. It sleeps after ~15 min idle, and on wake-up all data
+    # (accounts, credits, gallery) is reset because free services have no disk.
+    # To keep data: change to `plan: starter` and add a disk (mountPath /var/data, DATA_DIR=/var/data).
+    plan: free
     envVars:
       - key: NODE_VERSION
         value: "22"
       - key: HOST
         value: 0.0.0.0
-      - key: DATA_DIR
-        value: /var/data
+      - key: EPHEMERAL_STORAGE
+        value: "true"
       - key: SECURE_COOKIES
         value: "true"
       - key: TRUST_PROXY

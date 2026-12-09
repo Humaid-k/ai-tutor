@@ -90,7 +90,7 @@ export function createApp({ db, fal, promptAi = null, dataDir, config = {} }) {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
   app.get('/api/me', (req, res) => {
-    res.json({ user: req.user, signupOpen: signupOpen(), demo: !fal, promptAi: promptAiInfo() });
+    res.json({ user: req.user, signupOpen: signupOpen(), demo: !fal, ephemeral: !!cfg.ephemeral, promptAi: promptAiInfo() });
   });
 
   app.post('/api/auth/register', (req, res) => {

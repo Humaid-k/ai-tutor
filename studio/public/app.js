@@ -91,6 +91,7 @@ async function boot() {
   S.demo = me.demo;
   S.signupOpen = me.signupOpen;
   S.promptAi = me.promptAi;
+  S.ephemeral = me.ephemeral;
   S.catalog = catalog;
   window.addEventListener('hashchange', render);
   render();
@@ -108,6 +109,8 @@ function render() {
   if (!S.me) return root.append(authView());
   const page = route();
   root.append(topbar(page));
+  if (S.ephemeral) root.append(h('div', { class: 'ephemeral-note' },
+    'Free hosting: everything here (account, credits, gallery) is erased when the server sleeps after ~15 min idle. Download anything you want to keep.'));
   if (page === 'video' || page === 'image') root.append(createView(page));
   else if (page === 'gallery') root.append(galleryView());
   else if (page === 'credits') root.append(creditsView());

@@ -1,7 +1,9 @@
+import { VOICE } from './voice.js';
+
 // Saved state, voice and sound effects. Everything stays on the device.
 
 const KEY = 'hudhud-v1';
-const fresh = () => ({ lang: 'ar', digits: 'ar', sound: true, stats: {}, levels: {}, pairs: 2, stickers: [] });
+const fresh = () => ({ lang: 'ar', digits: 'ar', sound: true, child: 'all', stats: {}, levels: {}, pairs: 2, stickers: [] });
 
 function load() {
   try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); }
@@ -26,34 +28,76 @@ const voiceFor = (lang) => {
   // Local voices keep working offline.
   return own.find((v) => v.localService) ?? own[0];
 };
-/** false only when the device listed its voices and none fits. */
-export const hasVoice = (lang) => !!synth && (!voices.length || !!voiceFor(lang));
-
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let latest = 0;
+let endClip = () => {};
 
-/** Resolves when the sentence ends, or after a cap, since some engines never report the end. */
-export function say(text, lang = state.lang) {
-  const id = ++latest;
-  if (!state.sound || !hasVoice(lang)) { synth?.cancel(); return wait(900); }
+/* Recorded voice: one MP3 per language holds every sentence; VOICE gives [first byte, length] of each. */
+const packs = {};
+export function loadVoice(lang) {
+  packs[lang] ??= fetch(`voice/${lang}.mp3`)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    .catch(() => { delete packs[lang]; return null; });
+  return packs[lang];
+}
+// One reused element, started inside the first tap, may then play at any time on iPhone.
+const player = new Audio();
+const SILENCE = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==';
+
+function playClip(pack, [start, length]) {
+  const url = URL.createObjectURL(new Blob([pack.slice(start, start + length)], { type: 'audio/mpeg' }));
+  return new Promise((done) => {
+    const cap = setTimeout(() => end(true), 2500 + length / 4);
+    const end = (ok) => { clearTimeout(cap); URL.revokeObjectURL(url); player.onended = player.onerror = null; done(ok); };
+    endClip = () => end(true);
+    player.onended = () => end(true);
+    player.onerror = () => end(false);
+    player.src = url;
+    player.play().catch(() => end(false));
+  });
+}
+
+/** The device's own voice: used only if a recording is missing or cannot play. */
+function speak(text, lang) {
+  const v = voiceFor(lang);
+  if (!synth || (voices.length && !v)) return wait(900);
   return new Promise((done) => {
     const u = new SpeechSynthesisUtterance(text);
-    const v = voiceFor(lang);
     if (v) u.voice = v;
     u.lang = v?.lang ?? (lang === 'ar' ? 'ar-SA' : 'en-GB');
     u.rate = 0.85;
-    u.pitch = 1.15;
     u.onend = u.onerror = () => done();
     setTimeout(done, 1500 + text.length * 110);
-    const go = () => { if (id === latest) synth.speak(u); };
-    // iOS needs the first speak() inside the tap itself; after cancel() engines need a short breath.
-    if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(go, 60); } else go();
+    synth.speak(u);
   });
 }
-export const hush = () => { latest++; synth?.cancel(); };
+
+export function hush() {
+  latest++;
+  player.pause();
+  endClip();
+  synth?.cancel();
+}
+
+/** Says one sentence or several in a row; resolves when finished or interrupted. */
+export async function say(lines, lang = state.lang) {
+  hush();
+  const id = latest;
+  if (!state.sound) return wait(900);
+  const pack = await Promise.race([loadVoice(lang), wait(5000)]);
+  for (const line of [lines].flat()) {
+    if (id !== latest) return;
+    const clip = VOICE[lang][line];
+    if (pack && clip && (await playClip(pack, clip))) continue;
+    if (id !== latest) return;
+    await speak(line, lang);
+  }
+}
 
 let ctx;
 export function unlockAudio() {
+  player.src = SILENCE;
+  player.play().catch(() => {});
   try {
     ctx ??= new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state !== 'running') ctx.resume();

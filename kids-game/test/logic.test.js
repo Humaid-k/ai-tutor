@@ -1,8 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import * as L from '../public/js/logic.js';
-import { LETTERS, ANIMALS, NUMBERS, STICKERS, T } from '../public/js/data.js';
+import { VOICE } from '../public/js/voice.js';
+import { LETTERS, ANIMALS, NUMBERS, STICKERS, T, allLines, al } from '../public/js/data.js';
+
+test('every sentence has a recording inside its voice file', () => {
+  for (const lang of ['ar', 'en']) {
+    const size = statSync(new URL(`../public/voice/${lang}.mp3`, import.meta.url)).size;
+    const lines = allLines(lang);
+    assert.deepEqual(Object.keys(VOICE[lang]).sort(), [...lines].sort());
+    for (const l of lines) assert.ok(VOICE[lang][l][1] > 1000 && VOICE[lang][l][0] + VOICE[lang][l][1] <= size, l);
+  }
+});
+
+test('Arabic "the" doubles sun letters only', () => {
+  assert.equal(al('سَمَكَة').normalize(), 'السَّمَكَة'.normalize());
+  assert.equal(al('قِرْد'), 'القِرْد');
+});
 
 test('content is complete and ids are unique', () => {
   assert.equal(LETTERS.ar.length, 28);
@@ -71,6 +86,6 @@ test('tracing needs every part of the letter, dots included', () => {
 test('every shipped file is in the offline list', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   const root = new URL('../public/', import.meta.url);
-  for (const d of ['js', 'css', 'icons']) for (const f of readdirSync(new URL(d, root))) assert.ok(sw.includes(`'${d}/${f}'`), `${d}/${f}`);
+  for (const d of ['js', 'css', 'icons', 'voice']) for (const f of readdirSync(new URL(d, root))) assert.ok(sw.includes(`'${d}/${f}'`), `${d}/${f}`);
   for (const [, f] of sw.matchAll(/'([\w-]+\/[\w.-]+)'/g)) assert.ok(existsSync(new URL(f, root)), f);
 });

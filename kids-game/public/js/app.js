@@ -1,6 +1,6 @@
-import { LETTERS, ANIMALS, NUMBERS, COUNTABLES, SHAPES, COLORS, STICKERS, T } from './data.js';
+import { LETTERS, ANIMALS, NUMBERS, COUNTABLES, SHAPES, COLORS, STICKERS, T, ACTS, PRAISE, CHILD } from './data.js';
 import * as L from './logic.js';
-import { state, save, resetProgress, say, hush, chime, unlockAudio, hasVoice } from './device.js';
+import { state, save, resetProgress, say, hush, chime, unlockAudio, loadVoice } from './device.js';
 import { hudhud, garden, hills, signs, icon, ball, bucket } from './art.js';
 
 const app = document.getElementById('app');
@@ -10,7 +10,10 @@ const t = () => T[state.lang];
 const digit = (n) => (state.lang === 'ar' && state.digits === 'ar' ? String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]) : String(n));
 const num = (n) => NUMBERS[state.lang][n - 1];
 const nameOf = (x) => x[state.lang];
-const praise = () => L.shuffle(t().praise)[0];
+const who = () => Math.max(0, CHILD.indexOf(state.child));
+const act = (k) => ACTS[state.lang][k][who()];
+let lastPraise = '';
+const praise = () => (lastPraise = L.shuffle(PRAISE[state.lang][who()].filter((p) => p !== lastPraise))[0]);
 const ROUNDS = 5;
 
 /* ---------- screens ---------- */
@@ -23,6 +26,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function show(world, html) {
   visit++;
+  clearTimeout(idle);
   hush();
   app.className = world;
   app.innerHTML = html;
@@ -60,9 +64,25 @@ const bar = (prompt, beads = '') => `<header>
   ${beads}</header>`;
 const beadRow = (n) => `<div class="beads" role="img" aria-label="${digit(n)}/${digit(ROUNDS)}">${Array.from({ length: ROUNDS }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
 
-function hear(prompt, text = prompt) {
+function hear(text) {
   $('#prompt').onclick = () => say(text);
+  remind(text);
   return say(text);
+}
+// A child who has not touched anything for a while hears the task again, twice at most.
+let idle;
+function remind(text) {
+  const v = visit;
+  let left = 2;
+  const arm = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      if (!alive(v) || document.hidden || !left--) return;
+      say(text).then(() => alive(v) && arm());
+    }, 14000);
+  };
+  app.onpointerdown = () => alive(v) && arm();
+  arm();
 }
 app.addEventListener('click', (e) => {
   const b = e.target.closest('[data-up],[data-go]');
@@ -82,7 +102,7 @@ function finish(again) {
     <nav><button class="big" id="again">${icon.clear}${t().again}</button><button class="big soft" data-go="home">${icon.home}${t().home}</button></nav>`);
   $('#again').onclick = () => { chime('tap'); render(...again); };
   chime('win');
-  say(t().win);
+  say(act('win'));
 }
 
 const levelOf = (k) => state.levels[k] ?? { level: 0, streak: 0 };
@@ -133,15 +153,15 @@ const screens = {
       <main class="menu">${['letters', 'numbers', 'shapes', 'animals'].map((k) => `<button class="sign ${k}" data-go="${k}">${signs[k](state.lang, digit)}<span>${t()[k]}</span></button>`).join('')}</main>
       <div class="foot">${hudhud}<button class="big" data-go="stickers">${icon.star}${t().stickers} <b>${digit(state.stickers.length)}</b></button></div>`);
     bindLang(() => render('home', true));
-    if (greet) say(t().welcome);
+    if (greet) say([t().welcome, act('home')]);
   },
 
   letters() {
     const list = LETTERS[state.lang];
     const st = state.stats[`letters-${state.lang}`] ?? {};
-    show('letters', `${hills}${bar(t().pickLetter)}<main class="grid scroll">${list.map((l, i) => `<button class="tile" data-go="letter ${i}" aria-label="${l.name}">${l.id}${L.isKnown(st[l.id]) ? '<i class="star"></i>' : ''}</button>`).join('')}</main>
+    show('letters', `${hills}${bar(act('pickLetter'))}<main class="grid scroll">${list.map((l, i) => `<button class="tile" data-go="letter ${i}" aria-label="${l.name}">${l.id}${L.isKnown(st[l.id]) ? '<i class="star"></i>' : ''}</button>`).join('')}</main>
       <nav><button class="big" data-go="quiz letters">${icon.find}${t().find}</button></nav>`);
-    hear(t().pickLetter);
+    hear(act('pickLetter'));
   },
 
   letter(i) {
@@ -154,17 +174,17 @@ const screens = {
     $('.pic').onclick = () => say(l.word);
     $('#prev').onclick = () => go('letter', (i + list.length - 1) % list.length);
     $('#next').onclick = () => go('letter', (i + 1) % list.length);
-    hear(l.name, t().letterSay(l));
+    hear([l.name, l.word]);
   },
 
   trace(i) {
     i = +i;
     const list = LETTERS[state.lang];
     const l = list[i];
-    const v = show('letters', `${hills}${bar(t().traceSay(l))}<main class="draw"><canvas aria-label="${t().traceSay(l)}"></canvas></main>
+    const v = show('letters', `${hills}${bar(act('trace'))}<main class="draw"><canvas aria-label="${l.name}"></canvas></main>
       <nav><button class="big soft" id="clear">${icon.clear}${t().clear}</button><button class="big" id="next">${t().next}${icon.next}</button></nav>`);
     $('#next').onclick = () => go('trace', (i + 1) % list.length);
-    hear(t().traceSay(l));
+    hear([l.name, act('trace')]);
     startTrace(v, l);
   },
 
@@ -181,16 +201,15 @@ const screens = {
       const opts = L.makeChoices(items, target, level + 2, level === 2);
       const ask = letters ? t().findLetter(target) : t().findAnimal(target);
       const v = show(kind, `${hills}${bar(ask, beadRow(round))}<main class="choices n${opts.length}">${opts.map((o) => `<button class="tile" data-id="${o.id}" aria-label="${letters ? o.name : nameOf(o)}">${letters ? o.id : o.pic}</button>`).join('')}</main>`);
-      hear(ask);
+      hear([ask, act(`quiz${kind}`)]);
       answers('.choices .tile', (id) => id === target.id, async (id) => {
         const o = items.find((x) => x.id === id);
-        await say(letters ? t().thatLetter(o) : t().thatAnimal(o));
-        if (alive(v) && !$('.yes')) say(ask);
+        await say([letters ? t().thatLetter(o) : t().thatAnimal(o), act('tryAgain'), ask]);
       }, async (clean) => {
         record(key, target.id, clean);
         round++;
         $('.beads').outerHTML = beadRow(round);
-        await Promise.all([say(`${praise()} ${letters ? t().letterSay(target) : nameOf(target)}`), pause(1100)]);
+        await Promise.all([say([praise(), ...(letters ? [target.name, target.word] : [nameOf(target)])]), pause(1100)]);
         if (alive(v)) round < ROUNDS ? next() : finish(['quiz', kind]);
       });
     };
@@ -208,9 +227,9 @@ const screens = {
       const n = L.pickTarget(Array.from({ length: max }, (_, i) => ({ id: i + 1 })), stats, [last]).id;
       last = n;
       const thing = things[round % things.length];
-      const v = show('numbers', `${hills}${bar(t().count(thing), beadRow(round))}<main class="count"><div class="things c${n > 6 ? 'many' : n > 3 ? 'some' : 'few'}">${Array.from({ length: n }, (_, i) => `<button class="thing" aria-label="${thing.pic} ${digit(i + 1)}">${thing.pic}<b></b></button>`).join('')}</div>
+      const v = show('numbers', `${hills}${bar(t().howMany(thing), beadRow(round))}<main class="count"><div class="things c${n > 6 ? 'many' : n > 3 ? 'some' : 'few'}">${Array.from({ length: n }, (_, i) => `<button class="thing" aria-label="${thing.pic} ${digit(i + 1)}">${thing.pic}<b></b></button>`).join('')}</div>
         <div class="digits" hidden>${L.numberChoices(n, Math.max(3, max), 3).map((x) => `<button class="tile" data-id="${x}" aria-label="${num(x)}">${digit(x)}</button>`).join('')}</div></main>`);
-      hear(t().count(thing));
+      hear([t().howMany(thing), act('count')]);
       let counted = 0;
       $$('.thing').forEach((b) => {
         b.onclick = async () => {
@@ -222,15 +241,15 @@ const screens = {
           await Promise.all([say(num(counted)), pause(all ? 500 : 0)]);
           if (!all || !alive(v)) return;
           $('.digits').hidden = false;
-          $('#prompt span').textContent = t().howMany(thing);
-          hear(t().howMany(thing));
+          $('#prompt span').textContent = act('pickNumber');
+          hear([t().howMany(thing), act('pickNumber')]);
         };
       });
-      answers('.digits .tile', (id) => +id === n, (id) => say(num(+id)), async (clean) => {
+      answers('.digits .tile', (id) => +id === n, (id) => say([num(+id), act('tryAgain')]), async (clean) => {
         record('numbers', n, clean);
         round++;
         $('.beads').outerHTML = beadRow(round);
-        await Promise.all([say(`${num(n)}! ${praise()}`), pause(1100)]);
+        await Promise.all([say([num(n), praise()]), pause(1100)]);
         if (alive(v)) round < ROUNDS ? next() : finish(['numbers']);
       });
     };
@@ -246,25 +265,25 @@ const screens = {
       const paint = L.shuffle(COLORS);
       const draw = (s, i) => (byColor ? ball(s.hex) : `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="${paint[i].hex}">${s.svg}</g></svg>`);
       const home = (s) => (byColor ? bucket(s.hex) : `<svg viewBox="0 0 100 100" aria-hidden="true"><g class="hole">${s.svg}</g></svg>`);
-      const ask = byColor ? t().colorSay : t().shapeSay;
+      const ask = act(byColor ? 'color' : 'shape');
       const v = show('shapes', `${hills}${bar(ask, beadRow(round))}<main class="match"><div class="row">${L.shuffle(set).map((s) => `<button class="slot" data-id="${s.id}" aria-label="${nameOf(s)}">${home(s)}</button>`).join('')}</div>
         <div class="row">${L.shuffle(set.map((s, i) => [s, i])).map(([s, i]) => `<button class="piece" data-id="${s.id}" aria-label="${nameOf(s)}">${draw(s, i)}</button>`).join('')}</div></main>`);
       hear(ask);
       dragMatch(byColor, async (id, clean, left) => {
         const s = set.find((x) => x.id === id);
         record(key, id, clean);
-        if (left) return say(nameOf(s));
+        if (left) return say([nameOf(s), praise()]);
         round++;
         $('.beads').outerHTML = beadRow(round);
-        await Promise.all([say(`${nameOf(s)}. ${praise()}`), pause(1200)]);
+        await Promise.all([say([nameOf(s), praise()]), pause(1200)]);
         if (alive(v)) round < ROUNDS ? next() : finish(['shapes']);
-      }, (id) => say(nameOf(set.find((x) => x.id === id))));
+      }, (id) => say([nameOf(set.find((x) => x.id === id)), act('tryAgain')]));
     };
     next();
   },
 
   animals() {
-    show('animals', `${hills}${bar(t().pickAnimal)}<main class="grid scroll wide">${ANIMALS.map((a) => `<button class="tile named" data-id="${a.id}"><b>${a.pic}</b><span>${nameOf(a)}</span></button>`).join('')}</main>
+    show('animals', `${hills}${bar(act('animals'))}<main class="grid scroll wide">${ANIMALS.map((a) => `<button class="tile named" data-id="${a.id}"><b>${a.pic}</b><span>${nameOf(a)}</span></button>`).join('')}</main>
       <nav><button class="big" data-go="quiz animals">${icon.find}${t().findAnimalBtn}</button><button class="big" data-go="memory">${icon.cards}${t().memory}</button></nav>`);
     $$('.tile').forEach((b) => {
       b.onclick = () => {
@@ -274,14 +293,14 @@ const screens = {
         say(nameOf(ANIMALS.find((a) => a.id === b.dataset.id)));
       };
     });
-    hear(t().pickAnimal);
+    hear(act('animals'));
   },
 
   memory() {
     const pairs = state.pairs;
     const deck = L.memoryDeck(ANIMALS, pairs);
-    const v = show('animals', `${hills}${bar(t().memorySay)}<main class="memory p${pairs}">${deck.map((a, i) => `<button class="flip-card" data-i="${i}" aria-label="${digit(i + 1)}"><span class="cover-side"></span><span class="face">${a.pic}</span></button>`).join('')}</main>`);
-    hear(t().memorySay);
+    const v = show('animals', `${hills}${bar(act('memory'))}<main class="memory p${pairs}">${deck.map((a, i) => `<button class="flip-card" data-i="${i}" aria-label="${digit(i + 1)}"><span class="cover-side"></span><span class="face">${a.pic}</span></button>`).join('')}</main>`);
+    hear(act('memory'));
     let open = [];
     let found = 0;
     let misses = 0;
@@ -293,10 +312,11 @@ const screens = {
         b.setAttribute('aria-label', nameOf(a));
         open.push(b);
         chime('tap');
-        const spoken = say(nameOf(a));
-        if (open.length < 2) return;
         const pair = open;
-        if (deck[pair[0].dataset.i].id === a.id) {
+        const match = pair.length === 2 && deck[pair[0].dataset.i].id === a.id;
+        const spoken = say(match ? [nameOf(a), praise()] : nameOf(a));
+        if (pair.length < 2) return;
+        if (match) {
           pair.forEach((x) => x.classList.add('yes'));
           open = [];
           chime('yes');
@@ -338,8 +358,9 @@ const screens = {
       <section><h2>${t().progress}</h2><ul>${rows}</ul></section>
       <section><div class="opt"><b>${t().language}</b>${pick('lang', [['ar', 'العربية'], ['en', 'English']])}</div>
       ${state.lang === 'ar' ? `<div class="opt"><b>${t().digits}</b>${pick('digits', [['ar', '١٢٣'], ['en', '123']])}</div>` : ''}
+      ${state.lang === 'ar' ? `<div class="opt"><b>${t().child}</b>${pick('child', CHILD.map((c, i) => [c, t().childNames[i]]))}</div>` : ''}
       <div class="opt"><b>${t().sound}</b>${pick('sound', [['true', t().on], ['false', t().off]])}</div>
-      <div class="opt"><button class="plain" id="voice">${icon.ear}${t().testVoice}</button></div><p>${hasVoice(state.lang) ? t().voiceHelp : t().noVoice}</p></section>
+      <div class="opt"><button class="plain" id="voice">${icon.ear}${t().testVoice}</button></div><p>${t().voiceHelp}</p></section>
       ${canInstall() ? `<section><button class="plain" id="install">${t().install}</button></section>` : ''}
       <section><p>${t().privacy}</p><button class="plain warn" id="reset">${t().reset}</button></section></main>`);
     $$('[data-set]').forEach((b) => {
@@ -351,7 +372,7 @@ const screens = {
         render('parents', true);
       };
     });
-    $('#voice').onclick = () => say(t().welcome);
+    $('#voice').onclick = () => { unlockAudio(); say([t().welcome, praise()]); };
     if ($('#install')) $('#install').onclick = showInstall;
     let sure = false;
     $('#reset').onclick = (e) => {
@@ -476,7 +497,7 @@ async function startTrace(v, letter) {
     done = true;
     c.classList.add('hop');
     chime('win');
-    say(`${praise()} ${t().letterSay(letter)}`);
+    say([praise(), letter.name, letter.word]);
   };
   $('#clear').onclick = () => {
     chime('tap');
@@ -569,6 +590,7 @@ function applyLang() {
   const r = document.documentElement;
   r.lang = state.lang;
   r.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
+  loadVoice(state.lang);
 }
 function bindLang(after) {
   $$('[data-lang]').forEach((b) => {

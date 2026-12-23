@@ -17,7 +17,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const key = e.request.mode === 'navigate' ? './' : e.request;
+  const key = e.request.mode === 'navigate' ? './' : url.origin + url.pathname;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const saved = await cache.match(key, { ignoreSearch: true });
@@ -25,7 +25,7 @@ self.addEventListener('fetch', (e) => {
       if (r.ok) await cache.put(key, r.clone());
       return r;
     });
-    if (!saved) return fresh;
+    if (!saved || url.searchParams.has('fresh')) return fresh;
     e.waitUntil(fresh.catch(() => {}));
     return saved;
   })());

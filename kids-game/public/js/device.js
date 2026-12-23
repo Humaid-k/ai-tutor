@@ -34,9 +34,15 @@ let endClip = () => {};
 
 /* Recorded voice: one MP3 per language holds every sentence; VOICE gives [first byte, length] of each. */
 const packs = {};
+const getPack = (url) => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)));
 export function loadVoice(lang) {
-  packs[lang] ??= fetch(`voice/${lang}.mp3`)
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+  // After an update the saved MP3 may be older than the index; its size tells, and "?fresh" skips the saved copy.
+  const [start, length] = Object.values(VOICE[lang]).at(-1);
+  const size = start + length;
+  const url = `voice/${lang}.mp3`;
+  packs[lang] ??= getPack(url)
+    .then((p) => (p.byteLength === size ? p : getPack(`${url}?fresh=${size}`)))
+    .then((p) => (p.byteLength === size ? p : Promise.reject(new Error('voice file does not match'))))
     .catch(() => { delete packs[lang]; return null; });
   return packs[lang];
 }

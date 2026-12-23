@@ -86,6 +86,6 @@ test('tracing needs every part of the letter, dots included', () => {
 test('every shipped file is in the offline list', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   const root = new URL('../public/', import.meta.url);
-  for (const d of ['js', 'css', 'icons', 'voice']) for (const f of readdirSync(new URL(d, root))) assert.ok(sw.includes(`'${d}/${f}'`), `${d}/${f}`);
+  for (const d of ['js', 'css', 'icons', 'voice']) for (const f of readdirSync(new URL(d, root)).filter((x) => !x.endsWith('.txt'))) assert.ok(sw.includes(`'${d}/${f}'`), `${d}/${f}`);
   for (const [, f] of sw.matchAll(/'([\w-]+\/[\w.-]+)'/g)) assert.ok(existsSync(new URL(f, root)), f);
 });

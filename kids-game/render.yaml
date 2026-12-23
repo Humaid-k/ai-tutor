@@ -1,0 +1,9 @@
+# Render Blueprint for the kids' game only (a free static site; separate from the tutor's own blueprint).
+# Dashboard → New → Blueprint → this repository → Blueprint Path: kids-game/render.yaml
+services:
+  - type: web
+    name: hudhud-kids-game
+    runtime: static
+    rootDir: kids-game
+    buildCommand: ""
+    staticPublishPath: ./public

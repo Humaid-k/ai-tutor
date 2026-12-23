@@ -1,0 +1,10 @@
+{
+  "name": "hudhud-kids-game",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve@14 public -l 8080",
+    "test": "node --test test/*.test.js"
+  }
+}

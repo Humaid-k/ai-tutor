@@ -1,7 +1,4 @@
-ar.mp3 — Arabic speech generated with the voice "dii" (ar-SA) by TigreGotico / OpenVoiceOS:
-https://huggingface.co/OpenVoiceOS/phoonnx_ar-SA_dii_espeak
-The voice is licensed CC BY-NC-SA 4.0 (non-commercial): https://creativecommons.org/licenses/by-nc-sa/4.0/
-Changes: selected takes, trimmed, levelled, encoded to MP3.
+ar.mp3 — Arabic recording supplied by the owner of this project, cut into sentences and levelled.
 
 en.mp3 — English speech generated with the Piper voice "en_US-amy-medium",
 trained on https://github.com/MycroftAI/mimic3-voices (see that page for its licence).

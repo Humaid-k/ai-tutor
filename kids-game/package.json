@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "npx --yes serve@14 public -l 8080",
+    "html": "node tools/single_html.mjs",
     "test": "node --test test/*.test.js"
   }
 }

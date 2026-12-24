@@ -40,6 +40,7 @@
 - العربية من تسجيل قدّمه صاحب المشروع، والإنجليزية مولّدة ببرنامج Piper بصوت `amy` (التفاصيل في `public/voice/LICENSE.txt`).
 - لتبديل التسجيل العربي: `tools/pack_recording.py` يقطّع ملفاً واحداً حسب الأوقات في `tools/ar_cuts.json`. و`tools/make_voice.py` يولّد الأصوات بالحاسوب.
 - أصوات الحيوانات والمؤثرات في `public/voice/sfx.mp3`، ويجمعها `tools/pack_sfx.py` حسب `tools/sfx.json`. مصادرها ورخصها في `public/voice/LICENSE.txt`.
+- `npm run html` يجمع اللعبة كلها في ملف واحد `dist/hudhud.html` يُفتح مباشرة في المتصفح دون إنترنت.
 - الاختبارات تفشل إن بقيت جملة منطوقة بلا تسجيل.
 
 ## للمطوّر

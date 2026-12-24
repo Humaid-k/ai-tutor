@@ -10,4 +10,5 @@ sfx.mp3 — animal sounds and effects, trimmed, levelled and joined by tools/pac
 - elephant: "Elephant voice - trumpeting.ogg", Wikimedia Commons, CC0
 - lion: "Lion raring-sound1TamilNadu178.ogg", Wikimedia Commons, public domain
 - chicken: "Chickens demanding food.ogg" by alys (PDSounds), Wikimedia Commons, public domain
+- bee: synthesised for this project
 - everything else: the npm package "game-sound-effects" (Kenney, OpenGameArt), CC0 1.0

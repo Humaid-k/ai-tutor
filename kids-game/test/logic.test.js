@@ -96,5 +96,5 @@ test('sound effects fit in their pack and name real animals', () => {
   for (const [name, [from, length]] of Object.entries(SFX)) assert.ok(length > 0 && from + length <= size, name);
   for (const name of ['pop1', 'pop2', 'pop3', 'applause', 'boom']) assert.ok(SFX[name], name);
   // No recording yet: these tiles say only the name.
-  assert.deepEqual(ANIMALS.map((a) => a.id).filter((id) => !SFX[id]), ['camel', 'monkey', 'turtle', 'bee']);
+  assert.deepEqual(ANIMALS.map((a) => a.id).filter((id) => !SFX[id]), ['camel', 'monkey']);
 });

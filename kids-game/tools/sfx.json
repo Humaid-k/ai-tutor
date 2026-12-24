@@ -15,5 +15,7 @@
   "pop2": {"file": "pop-2.mp3", "fade": 0.03},
   "pop3": {"file": "pop-5.mp3", "fade": 0.03},
   "applause": {"file": "applause-1.mp3", "length": 5, "fade": 1.5},
-  "boom": {"file": "explosionCrunch_000.mp3", "length": 0.9, "fade": 0.5}
+  "boom": {"file": "explosionCrunch_000.mp3", "length": 0.9, "fade": 0.5},
+  "bee": {"file": "bee.wav", "fade": 0.4},
+  "turtle": [{"file": "leaves-1.mp3", "gap": 0.05}, {"file": "leaves-3.mp3"}]
 }

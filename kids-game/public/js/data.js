@@ -124,7 +124,7 @@ export const T = {
     reset: 'مسح التقدّم والملصقات', resetSure: 'اضغط مرّة أخرى للتأكيد', resetDone: 'تمّ المسح',
     privacy: 'لا إعلانات ولا حسابات. التقدّم محفوظ على هذا الجهاز فقط.', install: 'تثبيت اللعبة على الجهاز', installNow: 'تثبيت الآن',
     installIos: 'آيفون وآيباد: افتح الصفحة في Safari، ثم زرّ المشاركة، ثم «إضافة إلى الشاشة الرئيسية».',
-    installAndroid: 'أندرويد: افتح الصفحة في Chrome، ثم القائمة ⋮، ثم «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».', close: 'إغلاق', replay: 'استماع',
+    installAndroid: 'أندرويد: افتح الصفحة في Chrome، ثم القائمة ⋮، ثم «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».', close: 'إغلاق', replay: 'استماع', balloon: 'بالون',
   },
   en: {
     title: "Hudhud's Garden", start: "Let's play", letters: 'Letters', numbers: 'Numbers', shapes: 'Colours & shapes',
@@ -144,7 +144,7 @@ export const T = {
     reset: 'Erase progress and stickers', resetSure: 'Tap again to confirm', resetDone: 'Erased',
     privacy: 'No ads, no accounts. Progress stays on this device only.', install: 'Install the game', installNow: 'Install now',
     installIos: 'iPhone and iPad: open this page in Safari, tap Share, then "Add to Home Screen".',
-    installAndroid: 'Android: open this page in Chrome, tap the ⋮ menu, then "Add to Home screen" or "Install app".', close: 'Close', replay: 'Listen',
+    installAndroid: 'Android: open this page in Chrome, tap the ⋮ menu, then "Add to Home screen" or "Install app".', close: 'Close', replay: 'Listen', balloon: 'Balloon',
   },
 };
 

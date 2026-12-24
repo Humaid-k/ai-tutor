@@ -1,0 +1,2 @@
+// Made by tools/pack_sfx.py: name → [first byte, length] in voice/sfx.mp3
+export const SFX = {"lion": [0, 21312], "elephant": [21312, 10944], "cat": [32256, 9504], "dog": [41760, 9504], "horse": [51264, 12096], "cow": [63360, 10368], "sheep": [73728, 8352], "giraffe": [82080, 18144], "chicken": [100224, 19584], "frog": [119808, 8352], "fish": [128160, 10944], "rabbit": [139104, 10368], "pop1": [149472, 1728], "pop2": [151200, 1728], "pop3": [152928, 1152], "applause": [154080, 40320], "boom": [194400, 6048]};

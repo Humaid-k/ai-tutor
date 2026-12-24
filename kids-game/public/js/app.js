@@ -1,7 +1,8 @@
 import { LETTERS, ANIMALS, NUMBERS, COUNTABLES, SHAPES, COLORS, STICKERS, T, ACTS, PRAISE, CHILD } from './data.js';
 import * as L from './logic.js';
-import { state, save, resetProgress, say, hush, chime, unlockAudio, loadVoice } from './device.js';
-import { hudhud, garden, hills, signs, icon, ball, bucket } from './art.js';
+import { state, save, resetProgress, say, hush, chime, unlockAudio, loadVoice, effect } from './device.js';
+import { hudhud, garden, hills, signs, icon, ball, bucket, balloon } from './art.js';
+import { burst, burstAt, clearFx, show as celebrate } from './fx.js';
 
 const app = document.getElementById('app');
 const $ = (s) => app.querySelector(s);
@@ -20,6 +21,9 @@ const ROUNDS = 5;
 
 // `visit` changes on every screen, so a sentence or pause that outlives its screen does nothing.
 let visit = 0;
+// Long effects (applause) fade out when the child moves on.
+let fades = [];
+const hushEffects = () => { fades.forEach((f) => f.then((stop) => stop?.())); fades = []; };
 let route = ['start'];
 const alive = (v) => v === visit;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +32,8 @@ function show(world, html) {
   visit++;
   clearTimeout(idle);
   hush();
+  clearFx();
+  hushEffects();
   app.className = world;
   app.innerHTML = html;
   app.scrollTop = 0;
@@ -92,16 +98,81 @@ app.addEventListener('click', (e) => {
   up();
 });
 
+/** Every finished game: the sticker is saved at once, then balloons to pop, then the big celebration. */
 function finish(again) {
   const s = L.nextSticker(STICKERS, state.stickers);
   if (!state.stickers.includes(s)) state.stickers.push(s);
   save();
-  const colors = COLORS.map((c) => c.hex);
-  show('win', `${hills}<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${colors[i % 6]};animation-delay:${(i % 9) * 0.12}s"></i>`).join('')}</div>
-    <div class="prize"><b>${s}</b></div>${hudhud}<h1>${t().win}</h1>
+  balloons(() => win(s, again));
+}
+
+const BALLOONS = 10;
+function balloons(done) {
+  const v = show('sky', `${garden}<header><button class="round" data-up aria-label="${t().home}">${icon.home}</button><output class="tally" aria-live="off">${digit(0)}</output></header>
+    <main class="air">${Array.from({ length: BALLOONS }, (_, i) => `<button class="balloon" aria-label="${t().balloon}">${balloon(COLORS[i % COLORS.length].hex)}</button>`).join('')}</main>`);
+  const air = $('.air');
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let popped = 0;
+  const all = L.shuffle($$('.balloon')).map((el, i) => ({
+    el,
+    lane: ([0, 2, 4, 1, 3][i % 5] + 0.5) / 5,
+    up: still ? 0.15 + 0.5 * (i % 2) : 0.12 - i * 0.11, // share of the way up; below 0 it waits under the screen
+    speed: 0.12 + 0.05 * Math.random(),
+    phase: Math.random() * 6,
+  }));
+  const pop = (b) => {
+    if (b.gone || !alive(v)) return;
+    b.gone = true;
+    b.el.disabled = true;
+    b.el.classList.add('popped');
+    popped++;
+    effect(`pop${1 + (popped % 3)}`, 0.9);
+    const r = b.el.getBoundingClientRect();
+    burst(r.x + r.width / 2, r.y + r.height * 0.4, { n: 24, speed: 460, colors: [b.el.dataset.c, '#fff', '#ffd60a'] });
+    $('.tally').textContent = digit(popped);
+    const counted = say(num(popped));
+    if (popped < BALLOONS) return;
+    Promise.all([counted, pause(900)]).then(() => alive(v) && done());
+  };
+  all.forEach((b, i) => {
+    b.el.dataset.c = b.el.querySelector('[fill^="#"]').getAttribute('fill');
+    b.el.style.zIndex = i;
+    b.el.onpointerdown = () => pop(b);
+    b.el.onclick = () => pop(b); // keyboard and switch access
+  });
+  let before = performance.now();
+  const step = (now) => {
+    if (!alive(v)) return;
+    const dt = Math.min(0.05, (now - before) / 1000);
+    before = now;
+    const w = air.clientWidth;
+    const h = air.clientHeight;
+    for (const b of all) {
+      if (b.gone) continue;
+      if (!still) b.up += b.speed * dt;
+      if (b.up > 1.1) b.up = -0.2; // a missed balloon comes round again
+      const size = b.el.offsetWidth;
+      const x = b.lane * w - size / 2 + (still ? 0 : Math.sin(now / 900 + b.phase) * size * 0.16);
+      b.el.style.transform = `translate(${Math.max(0, Math.min(w - size, x))}px,${h - b.up * (h + size * 1.3) - (still ? size : 0)}px)`;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  say(praise());
+}
+
+function win(s, again) {
+  const v = show('win', `<div class="rays" aria-hidden="true"></div>${hills}
+    <div class="prize"><b>${s}</b></div>${hudhud}<h1>${[...t().win.split(' ')].map((w, i) => `<span style="animation-delay:${i * 0.15}s">${w}</span>`).join(' ')}</h1>
     <nav><button class="big" id="again">${icon.clear}${t().again}</button><button class="big soft" data-go="home">${icon.home}${t().home}</button></nav>`);
   $('#again').onclick = () => { chime('tap'); render(...again); };
+  const bang = () => alive(v) && effect('boom', 0.25);
   chime('win');
+  celebrate(bang);
+  burstAt($('.prize'), { n: 40, speed: 620, shapes: ['star'] });
+  fades.push(effect('applause', 0.35));
+  setTimeout(() => alive(v) && celebrate(bang), 4600);
+  $('.prize').onclick = () => { burstAt($('.prize'), { n: 30, speed: 560 }); chime('yes'); };
   say(act('win'));
 }
 
@@ -125,6 +196,7 @@ function answers(sel, isRight, onWrong, onRight) {
         done = true;
         b.classList.add('yes');
         chime('yes');
+        burstAt(b);
         onRight(clean);
       } else {
         clean = false;
@@ -209,7 +281,7 @@ const screens = {
         record(key, target.id, clean);
         round++;
         $('.beads').outerHTML = beadRow(round);
-        await Promise.all([say([praise(), ...(letters ? [target.name, target.word] : [nameOf(target)])]), pause(1100)]);
+        await Promise.all([say([praise(), ...(letters ? [target.name, target.word] : [nameOf(target), `♪${target.id}`])]), pause(1100)]);
         if (alive(v)) round < ROUNDS ? next() : finish(['quiz', kind]);
       });
     };
@@ -290,7 +362,7 @@ const screens = {
         $$('.hop').forEach((x) => x.classList.remove('hop'));
         void b.offsetWidth;
         b.classList.add('hop');
-        say(nameOf(ANIMALS.find((a) => a.id === b.dataset.id)));
+        say([nameOf(ANIMALS.find((a) => a.id === b.dataset.id)), `♪${b.dataset.id}`]);
       };
     });
     hear(act('animals'));
@@ -314,10 +386,10 @@ const screens = {
         chime('tap');
         const pair = open;
         const match = pair.length === 2 && deck[pair[0].dataset.i].id === a.id;
-        const spoken = say(match ? [nameOf(a), praise()] : nameOf(a));
+        const spoken = say(match ? [nameOf(a), `♪${a.id}`, praise()] : nameOf(a));
         if (pair.length < 2) return;
         if (match) {
-          pair.forEach((x) => x.classList.add('yes'));
+          pair.forEach((x) => { x.classList.add('yes'); burstAt(x, { n: 16 }); });
           open = [];
           chime('yes');
           if (++found < pairs) return;
@@ -497,6 +569,7 @@ async function startTrace(v, letter) {
     done = true;
     c.classList.add('hop');
     chime('win');
+    burstAt(c, { n: 46, speed: 640 });
     say([praise(), letter.name, letter.word]);
   };
   $('#clear').onclick = () => {
@@ -534,6 +607,7 @@ function dragMatch(byColor, onFit, onMiss) {
     }
     left--;
     s.classList.add('full', 'hop');
+    burstAt(s, { n: 18 });
     p.classList.add('gone');
     p.disabled = true;
     if (byColor) s.insertAdjacentHTML('beforeend', '<i class="star"></i>');
@@ -591,6 +665,7 @@ function applyLang() {
   r.lang = state.lang;
   r.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
   loadVoice(state.lang);
+  loadVoice('sfx');
 }
 function bindLang(after) {
   $$('[data-lang]').forEach((b) => {

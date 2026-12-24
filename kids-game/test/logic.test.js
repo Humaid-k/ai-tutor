@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import * as L from '../public/js/logic.js';
 import { VOICE } from '../public/js/voice.js';
 import { LETTERS, ANIMALS, NUMBERS, STICKERS, T, allLines, al } from '../public/js/data.js';
+import { SFX } from '../public/js/sfx.js';
 
 test('every sentence has a recording inside its voice file', () => {
   for (const lang of ['ar', 'en']) {
@@ -88,4 +89,12 @@ test('every shipped file is in the offline list', () => {
   const root = new URL('../public/', import.meta.url);
   for (const d of ['js', 'css', 'icons', 'voice']) for (const f of readdirSync(new URL(d, root)).filter((x) => !x.endsWith('.txt'))) assert.ok(sw.includes(`'${d}/${f}'`), `${d}/${f}`);
   for (const [, f] of sw.matchAll(/'([\w-]+\/[\w.-]+)'/g)) assert.ok(existsSync(new URL(f, root)), f);
+});
+
+test('sound effects fit in their pack and name real animals', () => {
+  const size = statSync(new URL('../public/voice/sfx.mp3', import.meta.url)).size;
+  for (const [name, [from, length]] of Object.entries(SFX)) assert.ok(length > 0 && from + length <= size, name);
+  for (const name of ['pop1', 'pop2', 'pop3', 'applause', 'boom']) assert.ok(SFX[name], name);
+  // No recording yet: these tiles say only the name.
+  assert.deepEqual(ANIMALS.map((a) => a.id).filter((id) => !SFX[id]), ['camel', 'monkey', 'turtle', 'bee']);
 });

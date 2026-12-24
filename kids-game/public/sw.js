@@ -3,8 +3,8 @@
 const CACHE = 'hudhud-game';
 const FILES = [
   './', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/art.js', 'js/data.js', 'js/device.js', 'js/logic.js', 'js/voice.js',
-  'voice/ar.mp3', 'voice/en.mp3',
+  'js/app.js', 'js/art.js', 'js/data.js', 'js/device.js', 'js/logic.js', 'js/voice.js', 'js/sfx.js', 'js/fx.js',
+  'voice/ar.mp3', 'voice/en.mp3', 'voice/sfx.mp3',
   'fonts/baloo-arabic.woff2', 'fonts/baloo-latin.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-180.png',
 ];

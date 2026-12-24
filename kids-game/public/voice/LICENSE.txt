@@ -2,3 +2,12 @@ ar.mp3 — Arabic recording supplied by the owner of this project, cut into sent
 
 en.mp3 — English speech generated with the Piper voice "en_US-amy-medium",
 trained on https://github.com/MycroftAI/mimic3-voices (see that page for its licence).
+
+sfx.mp3 — animal sounds and effects, trimmed, levelled and joined by tools/pack_sfx.py:
+- giraffe: "Giraffehum4.oga" by Anton Baotic, Florian Sicks and Angela S. Stoeger, CC BY-SA 4.0
+  (https://creativecommons.org/licenses/by-sa/4.0/), https://commons.wikimedia.org/wiki/File:Giraffehum4.oga
+  The cut version here is shared under the same licence.
+- elephant: "Elephant voice - trumpeting.ogg", Wikimedia Commons, CC0
+- lion: "Lion raring-sound1TamilNadu178.ogg", Wikimedia Commons, public domain
+- chicken: "Chickens demanding food.ogg" by alys (PDSounds), Wikimedia Commons, public domain
+- everything else: the npm package "game-sound-effects" (Kenney, OpenGameArt), CC0 1.0

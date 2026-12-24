@@ -1,4 +1,7 @@
 import { VOICE } from './voice.js';
+import { SFX } from './sfx.js';
+
+const INDEX = { ...VOICE, sfx: SFX };
 
 // Saved state, voice and sound effects. Everything stays on the device.
 
@@ -37,7 +40,7 @@ const packs = {};
 const getPack = (url) => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)));
 export function loadVoice(lang) {
   // After an update the saved MP3 may be older than the index; its size tells, and "?fresh" skips the saved copy.
-  const [start, length] = Object.values(VOICE[lang]).at(-1);
+  const [start, length] = Object.values(INDEX[lang]).at(-1);
   const size = start + length;
   const url = `voice/${lang}.mp3`;
   packs[lang] ??= getPack(url)
@@ -85,18 +88,20 @@ export function hush() {
   synth?.cancel();
 }
 
-/** Says one sentence or several in a row; resolves when finished or interrupted. */
+/** Says one sentence or several in a row; resolves when finished or interrupted. "♪lion" plays that sound. */
 export async function say(lines, lang = state.lang) {
   hush();
   const id = latest;
   if (!state.sound) return wait(900);
-  const pack = await Promise.race([loadVoice(lang), wait(5000)]);
   for (const line of [lines].flat()) {
+    const sound = line.startsWith('♪');
+    const book = sound ? 'sfx' : lang;
+    const pack = await Promise.race([loadVoice(book), wait(5000)]);
     if (id !== latest) return;
-    const clip = VOICE[lang][line];
+    const clip = INDEX[book][sound ? line.slice(1) : line];
     if (pack && clip && (await playClip(pack, clip))) continue;
     if (id !== latest) return;
-    await speak(line, lang);
+    if (!sound) await speak(line, lang);
   }
 }
 
@@ -125,4 +130,21 @@ export function chime(name) {
     o.start(t);
     o.stop(t + 0.27);
   }
+}
+
+/** A short effect that may overlap the voice: "pop1", "clap" … */
+const decoded = {};
+export async function effect(name, volume = 0.6) {
+  if (!state.sound || !ctx) return;
+  try {
+    decoded[name] ??= loadVoice('sfx').then((pack) => ctx.decodeAudioData(pack.slice(SFX[name][0], SFX[name][0] + SFX[name][1])));
+    const buffer = await decoded[name];
+    const from = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    from.buffer = buffer;
+    from.connect(gain).connect(ctx.destination);
+    from.start();
+    return () => gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.4);
+  } catch { delete decoded[name]; }
 }

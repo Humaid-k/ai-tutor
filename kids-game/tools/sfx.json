@@ -1,0 +1,19 @@
+{
+  "lion": {"file": "lion1.ogg", "length": 2.6},
+  "elephant": {"file": "elephant.ogg"},
+  "cat": {"file": "cat-2.mp3"},
+  "dog": [{"file": "dog-1.mp3", "gap": 0.12}, {"file": "dog-2.mp3", "gap": 0.12}, {"file": "dog-1.mp3"}],
+  "horse": {"file": "horse-1.mp3"},
+  "cow": {"file": "cow-1.mp3"},
+  "sheep": {"file": "sheep-1.mp3"},
+  "giraffe": {"file": "gir1.oga"},
+  "chicken": {"file": "chick1.ogg", "length": 2.4},
+  "frog": {"file": "frog-2.mp3"},
+  "fish": [{"file": "bubbles-2.mp3", "gap": 0.05}, {"file": "bubbles-5.mp3", "gap": 0.05}, {"file": "bubbles-3.mp3"}],
+  "rabbit": [{"file": "eat-1.mp3", "gap": 0.05}, {"file": "eat-4.mp3"}],
+  "pop1": {"file": "pop-1.mp3", "fade": 0.03},
+  "pop2": {"file": "pop-2.mp3", "fade": 0.03},
+  "pop3": {"file": "pop-5.mp3", "fade": 0.03},
+  "applause": {"file": "applause-1.mp3", "length": 5, "fade": 1.5},
+  "boom": {"file": "explosionCrunch_000.mp3", "length": 0.9, "fade": 0.5}
+}
